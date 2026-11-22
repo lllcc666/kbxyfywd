@@ -2997,45 +2997,45 @@ justify-content:center;background:#eef3fa;border-bottom:1px solid #e0e0e0;color:
                         <!-- 标题行：说明 + 剩余次数总览 -->
                         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto;">
                             <div style="font-size: 11px; font-weight: 600; color: var(--color-text-primary);">活动选择</div>
-                            <div id="act-latest-hint" style="font-size: 9px; color: var(--color-text-tertiary);">勾选要执行的活动，点击“一键执行”；风焰神殿逐局执行</div>
+                            <div id="act-latest-hint" style="font-size: 9px; color: var(--color-text-tertiary);">勾选要执行的活动，点击“一键执行”</div>
                         </div>
 
-                        <!-- 活动项网格：勾选框 + 名称 + 剩余次数；风焰神殿走专用逐局流程 -->
+                        <!-- 活动项网格：勾选框 + 名称 + 剩余次数 -->
                         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 2px 6px; flex: 1 1 auto; min-height: 0; align-content: start; overflow-y: auto;">
-                            <label class="act-item" id="act-row-721">
-                                <input type="checkbox" id="act-check-721" class="act-pick">
-                                <span class="act-item-name">采菊东篱下</span>
-                                <span class="act-item-count" id="act-count-721">--</span>
+                            <label class="act-item" id="act-row-705">
+                                <input type="checkbox" id="act-check-705" class="act-pick">
+                                <span class="act-item-name">躲躲乐无边</span>
+                                <span class="act-item-count" id="act-count-705">--</span>
                             </label>
-                            <label class="act-item" id="act-row-877">
-                                <input type="checkbox" id="act-check-877" class="act-pick">
-                                <span class="act-item-name">寻找七色茱萸</span>
-                                <span class="act-item-count" id="act-count-877">--</span>
+                            <label class="act-item" id="act-row-782">
+                                <input type="checkbox" id="act-check-782" class="act-pick">
+                                <span class="act-item-name">摘取果实</span>
+                                <span class="act-item-count" id="act-count-782">--</span>
                             </label>
-                            <label class="act-item" id="act-row-730">
-                                <input type="checkbox" id="act-check-730" class="act-pick">
-                                <span class="act-item-name">智斗恶灵</span>
-                                <span class="act-item-count" id="act-count-730">--</span>
-                            </label>
-                            <label class="act-item" id="act-row-880">
-                                <input type="checkbox" id="act-check-880" class="act-pick">
-                                <span class="act-item-name">夺宝行动</span>
-                                <span class="act-item-count" id="act-count-880">--</span>
-                            </label>
-                            <label class="act-item" id="act-row-882">
-                                <input type="checkbox" id="act-check-882" class="act-pick">
-                                <span class="act-item-name">南瓜VS南瓜王</span>
-                                <span class="act-item-count" id="act-count-882">--</span>
+                            <label class="act-item" id="act-row-885">
+                                <input type="checkbox" id="act-check-885" class="act-pick">
+                                <span class="act-item-name">王者再临</span>
+                                <span class="act-item-count" id="act-count-885">--</span>
                             </label>
                             <label class="act-item" id="act-row-808">
                                 <input type="checkbox" id="act-check-808" class="act-pick">
                                 <span class="act-item-name">欢乐跷跷板</span>
                                 <span class="act-item-count" id="act-count-808">--</span>
                             </label>
+                            <label class="act-item" id="act-row-882">
+                                <input type="checkbox" id="act-check-882" class="act-pick">
+                                <span class="act-item-name">南瓜VS南瓜王</span>
+                                <span class="act-item-count" id="act-count-882">--</span>
+                            </label>
                             <label class="act-item" id="act-row-883">
                                 <input type="checkbox" id="act-check-883" class="act-pick">
                                 <span class="act-item-name">风焰神殿大冒险</span>
                                 <span class="act-item-count" id="act-count-883">--</span>
+                            </label>
+                            <label class="act-item" id="act-row-762">
+                                <input type="checkbox" id="act-check-762" class="act-pick">
+                                <span class="act-item-name">冰冻挑战</span>
+                                <span class="act-item-count" id="act-count-762">--</span>
                             </label>
                         </div>
 
@@ -4867,7 +4867,7 @@ justify-content:center;background:#eef3fa;border-bottom:1px solid #e0e0e0;color:
         // 剩余次数由 C++ 侧通过 window.updateActivityCounts 回填；次数为 0
         // 时自动禁用该行，避免无效操作。
         // ====================================================================
-        window.actLatestIds = [721, 877, 730, 880, 882, 808, 883];
+        window.actLatestIds = [705, 782, 885, 882, 808, 883, 762];
 
         // C++ 回填各活动剩余次数：{ "717": 3, "822": 0, ... }
         // 值为负数或 null 表示未知，显示“--”且不禁用。

@@ -31,6 +31,7 @@
 // 不展开兑换/礼包/买宠等入口。
 // ============================================================================
 
+// 808/883 的状态机与当前周活动入口共用统一描述符；兑换、领奖等旁路仍不接入。
 namespace {
 
 // ---------------------------------------------------------------------------
@@ -39,58 +40,30 @@ namespace {
 struct LatestActDesc {
     uint32_t id;
     const wchar_t* name;
-    const char* openUiOp;   ///< 进入活动操作串：多数 "open_ui"，730 为 "game_info"
+    const char* openUiOp;   ///< 进入活动操作串：多数 "open_ui"，705/762 为 "game_info"
+    const char* endOp;      ///< 结束操作串：通常 "end_game"，762 使用 "game_over"
     int targetScore;        ///< 走游戏流程时提交的目标分（= 各自满分）
     /// 扫荡门槛用的「上限最高分」，与历史统一标准 ShouldAutoSweep(bestScore, passScore)
     /// 的第二个参数同义：历史成绩达到它才允许直接扫荡。0 表示该活动没有上限最高分
     /// 常量，门槛退化为进入包里的「今天成功打完过一局」标志位（882/808）。
     int passScore;
-    bool reportsDailyTask;  ///< 结算后是否上报每日任务（721/730 有）
     /// 是否满足自动执行的准入条件；false 时仅保留只读次数查询。
     bool playable;
 };
 
-// 列：id, name, openUiOp, targetScore, passScore, reportsDailyTask, playable
-//
-// passScore 一律取 AS3 里那个「显示给玩家看的上限最高分」常量，不要自己估：
-//   721 采菊东篱下  enum/EDataType.as:79            MAX_SCORE = 400
-//   877 寻找七色茱萸 emun/EType.as:92               max_score = 10
-//   730 智斗恶灵    enum/EDataType.as:123           MAX_SCORE = 160
-//   880 夺宝行动    data/TreasureAward.as:13        MAX_NUM = 55
-//                   （RuleUI.as:42 与 ResultUI.as:54 都把它写进 txtMax 显示给玩家，
-//                    即「本局金币最高 55」，此前误填 200——一局只有 90 秒
-//                    （GameUI.as:106 gameTime = 90）、每捡一枚金币 +1，200 根本打不出来。）
-//   882 南瓜VS南瓜王 无上限常量 = 0（grep 全 SWF 无 maxScore/MAX_SCORE/max_medal；
-//                    EType.as 的 AWARD_MAX_CHANGE 是奖励索引上限，不是勋章上限。
-//                    勋章上限只在服务端、客户端不显示，所以不判「成绩是否满分」；
-//                    但 open_ui 的 bestFlag 明确是「今天成功打完过一局」，用它当门槛。）
-//   808 欢乐跷跷板  无上限常量（KBQiaoData.as:96 的 max_score = 55 只是
-//                    KBBatttleView.init:172 写进文本框的展示值，服务端按它生成
-//                    掉落表；本局提交的是真实捡到的分，所以 targetScore = 0）；
-//                    门槛同样退化为 open_ui 的 historyBestScore > 0。
-//   883 风焰神殿大冒险 使用服务端逐题计分，走专用流程，不按猜测的成绩扫荡。
-//
-// 扫荡次数：全部活动的 AS3 扫荡窗口一律把次数一次交上去——
-//   721 ActSweepWin.as:84       [SWEEP, _curCnt]
-//   877 ActSweepWin.as:77       [SWEEP, _curCnt]
-//   730 Act730SweepWin.as:79    [SWEEP, _curCnt]
-//   880 SweepUI.as:80           [GET_SWEEP, _curCnt]
-//   882 ActSweepWin.as:61       [SWEEP, int(_changePanel.text)]
-//   808 Act808SweepWin.as:77    [SWEEP, this._curCnt]（updateSweepUI:124-125 把
-//                               _curCnt 预置成全部剩余次数，一次扫完）
-//   883 SweepPage.as:73         [GET_SWEEP, int(this._changePanel.text)]，
-//                               _changePanel.max = KBDataCenter.restCount（:49）
-// 所以 sweep 一律带次数、一次发完，没有「无参 sweep 逐次发」那种活动。
+// 列：id, name, openUiOp, endOp, targetScore, passScore, playable
+// 当前 7 个入口都通过 SWF 的 start_game + 结束操作准入；705/782/885 的游戏过程
+// 在客户端本地完成，808/883/762 使用各自已核对的过程状态机。
+// 705 的 500 是 AppleData.maxScore；782 的 400 沿用其历史配置口径；885 的成绩上限
+// 来自活动配置，入口只提供 finishedNum/flag0，故用成功标志位作为扫荡闸门。
 const LatestActDesc kActivities[] = {
-    {LatestAct::ACT_STAR_PRINCESS, L"采菊东篱下", "open_ui", 400, 400, true, true},
-    {LatestAct::ACT_FIND_CORNEL, L"寻找七色茱萸", "open_ui", 10, 10, false, true},
-    {LatestAct::ACT_FIGHT_EVILS, L"智斗恶灵", "game_info", 160, 160, true, true},
-    {LatestAct::ACT_TREASURE, L"夺宝行动", "open_ui", 55, 55, false, true},
-    {LatestAct::ACT_PUMPKINS_PK, L"南瓜VS南瓜王", "open_ui", 0, 0, false, true},
-    // 808 的 sendEndGame:75 顺带上报每日任务 [3, 4039001, 0]，与 882 一致。
-    {LatestAct::ACT_QIAO, L"欢乐跷跷板", "open_ui", 0, 0, true, true},
-    // 883 的成绩由服务端逐题累计，使用专用走棋和结算流程。
-    {LatestAct::ACT_ADVENTURE, L"风焰神殿大冒险", "game_info", 0, 0, false, true},
+    {LatestAct::ACT_APPLE, L"躲躲乐无边", "game_info", "end_game", 500, 0, true},
+    {LatestAct::ACT_FRUIT, L"摘取果实", "open_ui", "end_game", 400, 0, true},
+    {LatestAct::ACT_KING_BACK, L"王者再临", "open_ui", "end_game", 0, 0, true},
+    {LatestAct::ACT_PUMPKINS_PK, L"南瓜VS南瓜王", "open_ui", "end_game", 0, 0, true},
+    {LatestAct::ACT_QIAO, L"欢乐跷跷板", "open_ui", "end_game", 0, 0, true},
+    {LatestAct::ACT_ADVENTURE, L"风焰神殿大冒险", "open_ui", "end_game", 0, 0, true},
+    {LatestAct::ACT_ICE, L"冰冻挑战", "game_info", "game_over", 0, 0, true},
 };
 
 constexpr int kActivityNum = static_cast<int>(sizeof(kActivities) / sizeof(kActivities[0]));
@@ -110,10 +83,20 @@ const LatestActDesc* FindDesc(uint32_t activityId) {
 constexpr DWORD kQueryTimeoutMs = 3000;   ///< 只读查询类（open_ui/sweep_info/sweep）
 constexpr DWORD kActionTimeoutMs = 5000;  ///< 动作类（start_game/end_game）
 constexpr DWORD kWaitMarginMs = 1000;
-
-// 877 寻找七色茱萸：EScene.AWARD_LIST 共 20 项，结算包补 len = 20 - 4 = 16 个计数
-// （ActivityGame.onReqEndGame:226）。
-constexpr int kFindCornelAwardSlots = 16;
+constexpr DWORD kOutcomeRecheckDelayMs = 500;
+constexpr int kIceChallengeWaveCount = 30;
+constexpr DWORD kIceChallengeGapMs = 250;
+constexpr size_t kIceGameInfoBytes = 7 * sizeof(int32_t);
+constexpr size_t kIceEndBytes = 6 * sizeof(int32_t);
+constexpr size_t kIceSweepInfoRewardBytes = 3 * sizeof(int32_t);
+constexpr size_t kIceSweepResultBytes = 5 * sizeof(int32_t);
+constexpr int kKingBackTimeoutScore = 200; // GameUI 初始时间/生命均为100，超时加2*restLife
+constexpr size_t kAppleSettlementInts = 7; // two opaque + medal/exp/coin/score/best
+constexpr size_t kFruitEndSettlementInts = 6;   // two opaque + three rewards + score
+constexpr size_t kFruitSweepSettlementInts = 7; // three opaque + three rewards + score
+constexpr size_t kKingBackSweepSettlementInts = 9; // rest/cooldown/sweep/finished/score/rewards/isFirst
+constexpr size_t kKingBackEndSettlementInts = 8;   // end omits sweepNum
+constexpr size_t kQiaoSweepFixedInts = 7;       // playCount/cooldown/rewards/rewardNum
 
 // 808 欢乐跷跷板：start_game 回包固定下发 180 项掉落表（KBQiaoModel.decodeStartGame:138-141
 // 的 for 循环上限），每项是一次掉落物的类型 id。整局由 KBTimeUtil 每秒 tick 一次、
@@ -125,7 +108,7 @@ constexpr int kQiaoScoreType = 15;   ///< 计分类型：只有它让 scoreArr[1
 constexpr int kQiaoBoltType = 30;    ///< 闪电：只扣 HP，不进 scoreArr/awardNumArr，也不发 gameing
                                      ///< （KBPerker.as:105-117）
 // 808 过程包间隔。整局最多 180 条 gameing，按 AS3 的 90 秒铺开是纯浪费；300ms 是
-// 本模块实测能稳定结算的档位（与 730 的 200ms 同一量级），跑通后可以再往下压。
+// 本模块实测能稳定结算的档位，跑通后可以再往下压。
 constexpr DWORD kQiaoPacketGapMs = 300;
 
 // 882 南瓜VS南瓜王：局内掉落表的消费口径。
@@ -186,7 +169,7 @@ struct LatestActState {
     std::atomic<int> bestScore{0};   ///< 历史最好成绩（自动扫荡判定用）
     std::atomic<int> checkCode{0};   ///< start_game 下发的校验种子
     std::atomic<int> ruleFlag{0};    ///< start_game 需要的规则/提示参数
-    std::atomic<bool> startPayloadReady{false}; ///< 721 的 start_game DTO 已完整消费
+    std::atomic<bool> startPayloadReady{false}; ///< 活动的 start_game DTO 已完整消费
     std::atomic<bool> sweepReady{false};  ///< sweep_info 是否放行（有历史成绩）
 
     std::atomic<bool> waitingResponse{false};
@@ -198,26 +181,20 @@ struct LatestActState {
     /// 最近一次 end_game 回包的结果码，以及这次结算是否被服务端接受。
     std::atomic<int> lastEndResult{-1};
     std::atomic<bool> endSettled{false};
+    /// 结算 DTO 是否按 AS3 结构完整读完；非标准 result 只能靠它和状态回查确认。
+    std::atomic<bool> endPayloadReady{false};
+    /// 结算 DTO 中是否读到奖励/计数证据，用于非标准 result 的二次确认。
+    std::atomic<bool> endRewardEvidence{false};
 
-    /// 721 专用：end_game 回包里服务端自己算出来的成绩与奖励。
-    /// ActModel.decodeEndGame:154-161 读 resultType, playCount, frozenTime,
-    /// ActEndGameDto{starCount, coin, lilian, 奖励对...}，ActEndView.as:57-59 直接把
-    /// starCount 当本局得分显示。客户端上报多少星不等于服务端认多少星，
-    /// 把这三个数读回来才能看出这一局到底算了几分——「奖励很少」就是从这里露出来的。
-    std::atomic<int> endStarCount{-1};
-    std::atomic<int> endCoin{-1};
-    std::atomic<int> endLilian{-1};
-    std::atomic<int> playProcessFailValue{-1}; ///< 721 game_event 失败的累计值，-2 表示取消
-    std::atomic<int> playProcessSendError{0}; ///< 最近一次 game_event 发包失败的 Winsock 错误
-
-    /// 721 专用：服务端对 game_event 的回送计数（操作串 game_event 的 back 包，
-    /// :1764 早退点之前累计）。AS3 客户端同样不监听这个回包，服务端是否每事件
-    /// 必答未知——等待方必须带超时兜底，不能裸等。
-    std::atomic<uint32_t> playEventAcks{0};
-
-    /// 最近一次 sweep 回包的结果码。0/4 是成功（4 = 满额通关），
-    /// 3 = 校验失败，10 = 在游戏中，11 = 冷却中，12 = 次数不足。
+    /// 最近一次 sweep 回包的结果码；-1 也可能只是本地未知 sentinel。
     std::atomic<int> lastSweepResult{-1};
+    /// 808 sweep DTO 是否按 AS3 结构完整读完。
+    std::atomic<bool> sweepPayloadReady{false};
+    /// 808 sweep DTO 是否带有奖励字段证据。
+    std::atomic<bool> sweepRewardEvidence{false};
+
+    /// 762 challenge_refresh/challenge_hit 的最近结果码；过程回包必须成功后才继续。
+    std::atomic<int> lastIceProcessResult{-1};
 
     /// 当前正在等待的回包操作（PendingOp）。响应处理器只在 operation 与它一致时
     /// 放行等待方，避免上一轮迟到的回包提前清掉 waitingResponse——那会让调用方
@@ -238,16 +215,10 @@ struct LatestActState {
     std::atomic<bool> qiaoAwardReady{false};
     /// 808 专用：本局上报分 = 接到多少只计分怪（KBPerker.as:130-142 的 scoreArr[14]）。
     std::atomic<int> qiaoScore{0};
-    /// 808 专用：start_game 下发的 randomCode（decodeStartGame:132）。
-    /// 它算 checkCode 用的是乘法 randomCode * (uid % 1000) * (checkCode + 1)
-    /// （KBQiaoControl.sendGaming:53-60），与其它活动的 & 掩码变换不同，
-    /// 所以必须把原值留下来，不能只留变换后的结果。
+    /// 808/782 专用：start_game 下发的 randomCode。782 的结算校验式与 808
+    /// 相同，必须保留原值，不能把它和服务端 checkCode 混在一起。
     std::atomic<int> qiaoRandomCode{0};
-
-    /// 730 专用：start_game 下发的初始生命值（ActModel.decodeBeginGame 的 hp）。
-    /// sub_hp 表示「角色挨了一下」，服务端回 leftLife；连发到 0 会把这一局打死，
-    /// 所以次数按初始生命值封顶。
-    std::atomic<int> startHp{0};
+    std::atomic<int> fruitRandomCode{0};
 
     /// 882 专用：start_game 下发的三组掉落表（monsterData）按上面的口径全量消费后的
     /// 累计结果。AS3 消耗的是列表本身，但结算包只回传累计后的 12 个计数器与勋章数
@@ -391,7 +362,9 @@ enum class PendingOp : uint32_t {
     SweepInfo,
     Sweep,
     EndGame,
-    /// 883 的局内走子。其余活动的过程包（721 game_event、808 gameing）服务端
+    IceRefresh,
+    IceHit,
+    /// 883 的局内走子。其余活动的过程包由各自状态机处理，808 使用 gameing。
     /// 不回包或回包无意义，所以从来不在等待表里；883 的每一步都要读回包里的新棋盘，
     /// 必须像动作包一样排队等待，否则下一步会拿旧棋盘算走法。
     PlayGame,
@@ -488,12 +461,29 @@ bool ProbeSweepReady(const LatestActDesc& desc, LatestActState& state);
 // 重查一次活动信息（次数/冷却/成绩），定义在后面；扫荡重试要用它防重复扫荡。
 bool RefreshOneActivity(const LatestActDesc& desc, LatestActState& state);
 
+// 结果码没有明确语义时，只接受权威活动状态显示次数实际下降。
+bool CountDecreased(int before, int after) {
+    return before >= 0 && after >= 0 && after < before;
+}
+
+// 服务端落账与 open_ui 回包可能错开一个短周期；只补一次可中断回查，
+// 避免把已扣次数的未知回包再次当成完整对局执行。
+bool RecheckActivityCount(const LatestActDesc& desc, LatestActState& state, int before) {
+    if (CountDecreased(before, state.playCount.load())) {
+        return true;
+    }
+    if (!ManagedThread::SleepCancellable(kOutcomeRecheckDelayMs)) {
+        return false;
+    }
+    return RefreshOneActivity(desc, state);
+}
+
 // 本活动当前是否可以「直接扫荡」——就是用户流程里的第一步判据。
 //
 // 判据只有一条，与旧周活动完全一致：ShouldAutoSweep(历史最好成绩, 上限最高分)。
 // 成绩一律读 open_ui / game_info 回包里已经解析好的 state.bestScore，不走网络。
 // 唯一的分叉是「有没有上限最高分可比」：
-//   ① 有上限最高分常量的活动（721/877/730/880）：直接 ShouldAutoSweep。
+//   ① 有上限最高分常量的活动：直接 ShouldAutoSweep。
 //   ② 没有上限最高分、回包只给「今天成功打完过一局」标志位的活动
 //      （882 的 bestFlag、808 的 historyBestScore）：门槛退化为「标志位 > 0」。
 //
@@ -505,11 +495,16 @@ bool RefreshOneActivity(const LatestActDesc& desc, LatestActState& state);
 // 注意这里也不看「本进程内刚打完一局」这种旁证：那是执行历史，与「服务端上有没有
 // 满分成绩」是两件事。混用会让成绩没到上限的活动也直接扫，按低分发奖还白扣次数。
 bool CanSweepDirectly(const LatestActDesc& desc, LatestActState& state) {
+    // Ice game_info has no history/best-score flag. Its sweep_info result is only
+    // a post-game server preview, so the first pass must always be completed locally.
+    if (desc.id == LatestAct::ACT_ICE) {
+        return false;
+    }
     if (desc.passScore > 0) {
         return ShouldAutoSweep(state.bestScore.load(), desc.passScore);
     }
     // 无上限最高分，回包带的是「今天成功打完过一局」标志（bestFlag）。
-    // 语义与 730 ActivityData.bestFlag 一致：ActEnterView.as:153 用它决定
+    // 语义与活动配置中的 bestFlag 一致：入口用它决定
     // 放不放行扫荡，否则弹「需要成功进行一局游戏才可以扫荡哦！」。
     return state.bestScore.load() > 0;
 }
@@ -539,7 +534,7 @@ int QiaoCheckCode(int randomCode, int seed) {
     return static_cast<int>(value);
 }
 
-// 在 body 末尾补 n 个 0（877 的 awardNumList 初值都是全 0）。
+// 在 body 末尾补 n 个 0，满足奖励数组的固定字段长度。
 void AppendZeros(std::vector<int32_t>& body, int count) {
     body.insert(body.end(), static_cast<std::size_t>(count), 0);
 }
@@ -549,96 +544,119 @@ void AppendZeros(std::vector<int32_t>& body, int count) {
 // ---------------------------------------------------------------------------
 void ParseOpenUI(const LatestActDesc& desc, LatestActState& state,
                  const GamePacket& packet, size_t offset) {
-    const size_t size = packet.body.size();
     ByteReader reader(packet.body, offset);
     auto read = [&]() -> int { return reader.I32(); };
 
     switch (desc.id) {
+        case LatestAct::ACT_APPLE: {
+            // AppleModel: result, restPlayCount, restCdTime, isPop, pass_cnt,
+            // isFirstTime, totalBadgeNum, ...。严格消费到 totalBadgeNum，
+            // 后面的 catch/reward 列表不是完成/扫荡主流程字段。
+            if (reader.Remaining() < 7 * sizeof(int32_t)) return;
+            if (read() != 0) {
+                state.playCount = -1;
+                return;
+            }
+            state.playCount = read();
+            state.restTime = read();
+            reader.I32();                  // isPop（AS3 不把它用于 start_game）
+            state.bestScore = read();      // pass_cnt: 已成功完成的次数
+            reader.I32();                  // isFirstTime
+            reader.I32();                  // totalBadgeNum
+            state.ruleFlag = 1;            // AppleModel:90 ActiveCommonData.promptFlag = 1
+            break;
+        }
+
+        case LatestAct::ACT_FRUIT:
+            // ActiveModel: playCount, restTime, bubbleNum, canSweep, ruleFlag,
+            // buyPlayCount, isMoveControl, evoList[3], catchId, catchList[2]。
+            if (reader.Remaining() < 13 * sizeof(int32_t)) return;
+            state.playCount = read();
+            state.restTime = read();
+            reader.I32();                  // bubbleNum
+            state.bestScore = read();      // canSweep
+            state.ruleFlag = read();       // start_game ruleFlag
+            reader.I32();                  // buyPlayCount
+            reader.I32();                  // isMoveControl
+            reader.I32(); reader.I32(); reader.I32(); // evoList
+            reader.I32();                  // catchId
+            reader.I32(); reader.I32();     // catchList
+            break;
+
+        case LatestAct::ACT_KING_BACK: {
+            // KingBackModel: restPlayCount, restCdTime, lesCnt, totalBadgeNum,
+            // finishedNum, promptFlag, flag0, bestRecored, flagVip, awards[3],
+            // awardFlag, catchId, catchList[2]。
+            if (reader.Remaining() < 16 * sizeof(int32_t)) return;
+            state.playCount = read();
+            state.restTime = read();
+            reader.I32();                  // lesCnt
+            reader.I32();                  // totalBadgeNum
+            const int finishedNum = read();
+            state.ruleFlag = read();       // promptFlag
+            const int flag0 = read();
+            const int bestRecord = read();
+            reader.I32();                  // flagVip
+            reader.I32(); reader.I32(); reader.I32(); // awards
+            reader.I32();                  // awardFlag
+            reader.I32();                  // catchId
+            reader.I32(); reader.I32();     // catchList
+            // 885 没有客户端固定满分常量；finishedNum/flag0/bestRecord 共同
+            // 表示已经完成过至少一局，使用它们作为本地扫荡闸门。
+            state.bestScore = bestRecord > 0 ? bestRecord : (finishedNum > 0 || flag0 > 0 ? 1 : 0);
+            break;
+        }
+
         case LatestAct::ACT_QIAO:
             // playCount, restCdTime, medalNum, historyBestScore, catchNum,
             // isBuy, maxNum, isPop（KBQiaoModel.decodeOpenUI:101-121）
-            if (offset + 32 > size) return;
+            if (reader.Remaining() < 8 * sizeof(int32_t)) return;
             state.playCount = read();     // playCount
             state.restTime = read();      // restCdTime
-            offset += 4;                  // medalNum（勋章数，本流程不消费）
+            reader.I32();                  // medalNum
             state.bestScore = read();     // historyBestScore -> 扫荡门槛
-            offset += 4;                  // catchNum
-            offset += 4;                  // isBuy
-            offset += 4;                  // maxNum
+            reader.I32();                  // catchNum
+            reader.I32();                  // isBuy
+            reader.I32();                  // maxNum
             state.ruleFlag = read();      // isPop -> start_game 的参数
-            break;
-
-        case LatestAct::ACT_STAR_PRINCESS:
-            // ActBaseInfoDto.readFromStream: playCount, frozenTime, medalCount,
-            // pop_win_flag, maxScore, hasList[3], ...
-            if (offset + 20 > size) return;
-            state.playCount = read();     // playCount
-            state.restTime = read();      // frozenTime
-            offset += 4;                  // medalCount
-            state.ruleFlag = read();      // pop_win_flag
-            state.bestScore = read();     // maxScore（实测是"今天成功打完过
-                                          // 一局"的标志位：58 星一局后=1，
-                                          // 再打 65 星仍=1；真客户端唯一
-                                          // 用法 ActEnterView.as:119 >0 放行扫荡）
-            break;
-
-        case LatestAct::ACT_FIND_CORNEL:
-            // playCount, restCdTime, buyCnt, medalNum, isPop, adaptMobile,
-            // historyBestScore, catchId, catchList[2]
-            // （ActModel.as:95-116）
-            if (offset + 28 > size) return;
-            state.playCount = read();     // playCount
-            state.restTime = read();      // restCdTime
-            offset += 4;                  // buyCnt
-            offset += 4;                  // medalNum
-            state.ruleFlag = read();      // isPop -> start_game 的 flag
-            offset += 4;                  // adaptMobile
-            state.bestScore = read();     // historyBestScore
-            break;
-
-        case LatestAct::ACT_FIGHT_EVILS:
-            // result, playCount, time, isShow, bestFlag
-            // （ActModel.as:91-107）
-            if (offset + 4 > size) return;
-            if (read() != 0) {
-                state.playCount = 0;
-                state.bestScore = 0;
-                return;
-            }
-            if (offset + 16 > size) return;
-            state.playCount = read();     // playCount
-            state.restTime = read();      // time（冷却秒）
-            state.ruleFlag = read();      // isShow
-            state.bestScore = read();     // bestFlag
-            break;
-
-        case LatestAct::ACT_TREASURE:
-            // restPlayCount, restCdTime, <ignored>, totalBadgeNum, promptFlag,
-            // isMoveControl, bestRecord, catch_list[{id, limit_list[2]}]
-            // （TreasureModel.as:40-57）
-            if (offset + 28 > size) return;
-            state.playCount = read();     // restPlayCount
-            state.restTime = read();      // restCdTime
-            offset += 8;                  // ignored, totalBadgeNum
-            state.ruleFlag = read();      // promptFlag -> start_game 参数
-            offset += 4;                  // isMoveControl
-            state.bestScore = read();     // bestRecord
             break;
 
         case LatestAct::ACT_PUMPKINS_PK:
             // count, time, payCnt, wuzi, isShow, flag, bestFlag
             // （ActModel.decodeBasicInfo:72-94）
-            if (offset + 28 > size) return;
+            if (reader.Remaining() < 7 * sizeof(int32_t)) return;
             state.playCount = read();     // count（剩余次数）
             state.restTime = read();      // time（冷却秒）
-            offset += 4;                  // payCnt（今日已买次数）
+            reader.I32();                  // payCnt（今日已买次数）
             state.ruleFlag = read();      // wuzi（勋章数，本流程不消费，留档）
-            offset += 8;                  // isShow, flag
-            // bestFlag：882 自己的 SWF 没读它（门禁压在服务端），但语义由 730 的同名
-            // 字段确证——730 ActEnterView.as:151-165 就是 `if (bestFlag > 0)` 才开扫荡窗，
-            // 否则弹「需要成功进行一局游戏才可以扫荡哦！」。所以这里照收，用作门槛。
+            reader.I32(); reader.I32();   // isShow, flag
+            // bestFlag：882 自己的 SWF 没读它（门禁压在服务端），这里仍按字段语义
+            // 作为本地扫荡门槛；0 表示今天还没有成功完成过一局。
             state.bestScore = read();     // bestFlag（今天成功打完过一局 > 0）
             break;
+
+        case LatestAct::ACT_ICE: {
+            // KBIceModel.as: result, restPlayCount, restCdTime, totalBadgeNum,
+            // catchId, catchList[0], catchList[1]. catchId 只保留为协议字段，
+            // AS3 没有消费者，不能用它作为历史成绩或扫荡门槛。
+            if (reader.Remaining() < kIceGameInfoBytes) return;
+            const int result = read();
+            if (result != 0) {
+                state.playCount = -1;
+                state.restTime = 0;
+                return;
+            }
+            state.playCount = read();
+            state.restTime = read();
+            reader.I32(); // totalBadgeNum
+            reader.I32(); // catchId
+            reader.I32(); // catchList[0]
+            reader.I32(); // catchList[1]
+            if (!reader.ok()) {
+                state.playCount = -1;
+            }
+            break;
+        }
 
         case LatestAct::ACT_ADVENTURE:
             // result, playCount, coolTimeLeft, bestScore, isPop
@@ -677,30 +695,21 @@ void ParseOpenUI(const LatestActDesc& desc, LatestActState& state,
 // ActMainViewBase.onReqEndGame(0) 通关）。本地无法真的打怪，就把整张表按同样口径一次性
 // 消费完——这正是「满通关那一局」的确定结果，与服务端按计数发奖的口径一致。
 void ConsumePumpkinMonsterData(LatestActState& state, const BYTE* body, size_t size,
-                               size_t offset) {
+                               size_t& offset) {
     state.pumpkinBonusReady = false;
     state.pumpkinBonus.fill(0);
     state.pumpkinMedal = 0;
     ByteReader reader(body, size, offset);
-    if (offset + 4 > size) {
-        return;
-    }
-    offset += 4;   // gameBonus：读进 ActivityData.gameBonus，全 SWF 无读取点，丢弃
+    reader.I32(); // gameBonus：AS3 保存但本流程不使用
     for (int type = 0; type < kPumpkinMonsterTypes; ++type) {
-        if (offset + 4 > size) {
-            return;
-        }
         const int len = reader.I32();
-        if (len < 0 || offset + static_cast<size_t>(len) * 4 > size) {
+        if (!reader.ok() || len < 0 ||
+            static_cast<size_t>(len) > reader.Remaining() / sizeof(int32_t)) {
             return;
         }
-        // AS3 只会消费到第 kills 项，多给的尾巴永远用不上；
-        // 表比理论值短就以表长为准（服务端给少了不该越界）。
         const int usable = (len < kPumpkinKillCap[type]) ? len : kPumpkinKillCap[type];
-        size_t cursor = offset;   // I32() 会推进游标，尾部未消费的项靠 offset 整体跳过
-        ByteReader cursorReader(body, size, cursor);
         for (int i = 0; i < usable; ++i) {
-            const int award = cursorReader.I32();
+            const int award = reader.I32();
             if (award >= 1 && award < 1 + kPumpkinBonusSlots) {
                 ++state.pumpkinBonus[static_cast<std::size_t>(award - 1)];
             }
@@ -708,24 +717,17 @@ void ConsumePumpkinMonsterData(LatestActState& state, const BYTE* body, size_t s
                 ++state.pumpkinMedal;
             }
         }
-        offset += static_cast<size_t>(len) * 4;
+        if (len > usable) {
+            reader.Skip(static_cast<size_t>(len - usable) * sizeof(int32_t));
+        }
     }
-    state.pumpkinBonusReady = true;
+    state.pumpkinBonusReady = reader.ok();
 }
 
-// start_game 响应：result, <丢弃字段>, checkCode
-//
-// 除 721/808 外，本模块所有活动的回包都是「先 result、再一个被丢弃的字段、然后才是
-// checkCode」，已逐个用 FFDec 反编译核对：
-//   877 ActModel.as:118-146           : result, playCount, checkcode, num, rewardList[num]
-//   730 ActModel.as:114-134           : result, playCount, check_code, hp, ActAwardDto
-//   880 TreasureModel.as:58-78        : result, readInt(), checkCode
-//   882 ActModel.as:114-118           : result, playCount, check_code, gameBonus, ...
-//   721 ActModel.decodeBeginGame:127  : result, ActStartInfoDto{checkCode, ...}  <- 无丢弃字段
-//   808 KBQiaoModel.decodeStartGame   : result, playCount, randomCode, checkcode, 180 项掉落表
-//                                       <- 三个字段，且 randomCode 必须留住（见下面分支）
-// 该字段不能被当作 checkCode 使用；漏跳会让 checkCode 整体前移 4 字节，
-// end_game 的校验式全错，服务端只扣次数不下发奖励。
+// start_game 的响应字段按每个活动的 AS3 Model 单独消费，不能套用统一 DTO：
+// 762 冰冻挑战是 result + 一个被 AS3 读取后丢弃的 opaque int，没有 checkCode；
+// 883 棋盘活动的 start_game DTO 也没有 checkCode；其余活动才按各自反编译结果读取校验字段。
+// 808 的 randomCode 与 checkCode 必须分别保留；漏读或错位会让 end_game/gameing 校验失败。
 bool IsValidAdvBoard(int type, int length) {
     if (type == kAdvTypeOddOneOut || type == kAdvTypeArrange) return length == kAdvBoardSlots;
     if (type == kAdvTypeMatch) return length >= kAdvMatchCandidates + 1 && length <= kAdvBoardSlots;
@@ -737,18 +739,54 @@ void ParseStartGame(const LatestActDesc& desc, LatestActState& state,
     const BYTE* body = packet.body.data();
     const size_t size = packet.body.size();
     ByteReader reader(packet.body, offset);
-    if (desc.id == LatestAct::ACT_STAR_PRINCESS) {
+    if (desc.id == LatestAct::ACT_ICE) {
         state.startPayloadReady = false;
     }
     if (offset + 4 > size) return;
     const int result = reader.I32();
     state.lastStartResult = result;
     if (result != 0) return;                      // result != 0 视为开局失败
-    // 注意：reader.I32() 内部已经推进 offset，这里不能再无条件补一次。
-    // 此前这里多写了一句 offset += 4，导致非 721 活动的 checkCode 整体后移
-    // 4 字节（读到的是紧跟着的那个字段，结算校验位算错 → 服务端判失败），
-    // 而 721 因为没有丢弃字段直接越界返回，checkCode 永远是 0 → 判定开局失败、
-    // 整局被跳过直接去扫荡。丢弃字段只在下面各分支里跳，且只跳一次。
+    // 注意：reader.I32() 内部已经推进 offset，不能再无条件补一次；
+    // 各活动只在自己的 AS3 字段布局中跳过 opaque 字段。
+
+    // Apple(705): result + opaque int + checkCode（AppleModel:96-103）。
+    if (desc.id == LatestAct::ACT_APPLE) {
+        if (reader.Remaining() < 2 * sizeof(int32_t)) return;
+        reader.I32(); // AS3 丢弃的 opaque 字段
+        state.checkCode = reader.I32();
+        state.startPayloadReady = reader.ok();
+        return;
+    }
+
+    // 摘取果实(782): result + opaque int + randomCode + checkCode。
+    if (desc.id == LatestAct::ACT_FRUIT) {
+        if (reader.Remaining() < 3 * sizeof(int32_t)) return;
+        reader.I32(); // AS3 丢弃的 opaque 字段
+        state.fruitRandomCode = reader.I32();
+        state.checkCode = reader.I32();
+        state.startPayloadReady = reader.ok();
+        return;
+    }
+
+    // 王者再临(885): result + restPlayCount + checkCode，没有通用 opaque 字段。
+    if (desc.id == LatestAct::ACT_KING_BACK) {
+        if (reader.Remaining() < 2 * sizeof(int32_t)) return;
+        state.playCount = reader.I32();
+        state.checkCode = reader.I32();
+        state.startPayloadReady = reader.ok();
+        return;
+    }
+
+    // 冰冻挑战的 start_game 只有 result + 一个 AS3 丢弃的 int，没有 checkCode。
+    if (desc.id == LatestAct::ACT_ICE) {
+        if (reader.Remaining() < sizeof(int32_t)) {
+            state.startPayloadReady = false;
+            return;
+        }
+        reader.I32(); // AS3 读取后丢弃的 opaque 字段
+        state.startPayloadReady = reader.ok();
+        return;
+    }
 
     // 808 的 start_game 回包不是「result + 一个丢弃字段 + checkCode」那种形状：
     // KBQiaoModel.decodeStartGame:123-149 是 result, playCount, randomCode,
@@ -764,7 +802,7 @@ void ParseStartGame(const LatestActDesc& desc, LatestActState& state,
         state.qiaoDropReady = false;
         state.qiaoDrops.fill(0);
         int drops = 0;
-        for (; drops < kQiaoDrops && offset + 4 <= size; ++drops) {
+        for (; drops < kQiaoDrops && reader.Remaining() >= sizeof(int32_t); ++drops) {
             state.qiaoDrops[static_cast<std::size_t>(drops)] = reader.I32();
         }
         state.qiaoDropReady = (drops == kQiaoDrops);
@@ -795,44 +833,12 @@ void ParseStartGame(const LatestActDesc& desc, LatestActState& state,
         return;
     }
 
-    // 721 的 start_game 回包在 result 之后直接就是 ActStartInfoDto.checkCode，
-    // 中间没有其他活动那个被丢弃的字段（ActStartInfoDto.readFromStream:19）。
-    if (desc.id != LatestAct::ACT_STAR_PRINCESS) {
-        offset += 4;                              // 丢弃字段（各活动含义不同）
-    }
-    if (offset + 4 > size) return;
-    state.checkCode = reader.I32();
-
-    // 730 在 checkCode 之后紧跟 hp（ActModel.decodeBeginGame:114-134）。
-    if (desc.id == LatestAct::ACT_FIGHT_EVILS && offset + 4 <= size) {
-        state.startHp = reader.I32();
-    }
-
-    // 882 在 checkCode 之后是 gameBonus + 三组掉落表（ActModel.as:114-143）。
-    // 掉落表决定结算能报出多少奖励计数，读到才算开局成功。
     if (desc.id == LatestAct::ACT_PUMPKINS_PK) {
+        // 882: result, playCount, checkCode, gameBonus, three drop lists.
+        if (reader.Remaining() < 2 * sizeof(int32_t)) return;
+        state.playCount = reader.I32();
+        state.checkCode = reader.I32();
         ConsumePumpkinMonsterData(state, body, size, offset);
-    }
-
-    // 721 实测（parse721_debug.log）：服务端 start_game 回包到 checkCode 就结束
-    // （body 共 20 字节：操作串 + result + checkCode），不下发 awardList。
-    // AS3 的 ActStartInfoDto.readFromStream 此处会读越界抛异常，但被框架吞掉——
-    // awardList 在 721 无消费者、checkCode 也是死代码，真客户端无感。这里同理：
-    // 开局成功 = result==0 且 checkCode 读到；awardList 有就尽力消费（DTO 尽量
-    // 读到底），没有不阻塞开局。
-    if (desc.id == LatestAct::ACT_STAR_PRINCESS) {
-        state.startPayloadReady = true;
-        if (offset + 4 > size) {
-            return;
-        }
-        const int awardNum = reader.I32();
-        if (awardNum < 0 || static_cast<size_t>(awardNum) > (size - offset) / 8) {
-            return;
-        }
-        for (int i = 0; i < awardNum; ++i) {
-            reader.I32();  // awardIdx
-            reader.I32();  // awardNum
-        }
     }
 }
 
@@ -873,62 +879,80 @@ void ParsePlayGame(LatestActState& state, const GamePacket& packet, size_t offse
     state.advBoard = board;
 }
 
-// 721 ActEndGameDto.as:21-38：三项计数后，读取至多十组奖励对。
-// 先解析到局部变量，避免截断回包将半份结果发布给运行线程。
-bool ReadStarPrincessEndDto(const BYTE* body, size_t size, size_t& offset,
-                           int& starCount, int& coin, int& lilian) {
-    ByteReader reader(body, size, offset);
-    if (offset > size || size - offset < 12) {
-        return false;
-    }
-    starCount = reader.I32();
-    coin = reader.I32();
-    lilian = reader.I32();
-    constexpr int kRewardTypeCount = 10;  // EIdReflect.REFLECT_STRUCT.length
-    for (int i = 0; i < kRewardTypeCount; ++i) {
-        if (size - offset < 8) {
-            // 实测（parse721_debug.log 2026-10-24）：sweep_info 回包在三个计数
-            // 之后只剩一个 4 字节的 0——awardIdx=0 的终止符，awardNum 没有跟着
-            // 下发（接收端尾部还截了几字节）。AS3 在这里读越界抛异常被框架吞
-            // 掉，但它的奖励表本就由三计数现场构造（ActEndGameDto.as:26），展示
-            // 不受影响；本模块也只消费三计数。所以剩余 4 字节为 <=0 的终止符、
-            // 或尾部干净截断（0 字节），都按正常收尾放行——三计数才是结算判据。
-            return size - offset == 0 ||
-                   (size - offset == 4 && reader.I32() <= 0);
-        }
-        const int awardIdx = reader.I32();
-        reader.I32();  // awardNum
-        if (awardIdx <= 0) {
-            return true;
-        }
-        if (awardIdx >= kRewardTypeCount) {
-            return false;
-        }
-    }
-    return true;
-}
-
 // sweep_info 响应：判断是否放行扫荡（各活动首个语义字段不同）。
 void ParseSweepInfo(const LatestActDesc& desc, LatestActState& state,
                     const GamePacket& packet, size_t offset) {
-    const BYTE* body = packet.body.data();
     const size_t size = packet.body.size();
     ByteReader reader(packet.body, offset);
     if (offset + 4 > size) return;
 
     const int first = reader.I32();
     switch (desc.id) {
-        case LatestAct::ACT_FIGHT_EVILS:
-            // 730 ActModel.decodeSweepInfo:186-213 没有 result 字段，首字段直接是
-            // medal，AS3 收到就开扫荡窗口。这里同样无条件放行，成败交给 sweep 回包判定。
-            state.sweepReady = true;
+        case LatestAct::ACT_APPLE:
+            // AppleModel.sweep_info: medal；medal>0 时再读 end_type 与两项奖励。
+            state.sweepReady = false;
+            if (first > 0 && reader.Remaining() >= 3 * sizeof(int32_t)) {
+                reader.I32(); // end_type
+                reader.I32(); // exp/reward
+                reader.I32(); // coin/reward
+                state.sweepReady = reader.ok();
+            }
             break;
-        case LatestAct::ACT_QIAO:
-            // 808 KBQiaoModel.decodeSweepInfo:152-171：首字段就是 result，
-            // result == 0 才读 medal/exp/coin/rewardNum 与奖励对。1 = 还没成功
-            // 打完一局、2 = 次数不足、3 = 冷却中（Act808ErrorCode.errorCodeSweep）。
-            state.sweepReady = (first == 0);
+        case LatestAct::ACT_FRUIT:
+            // ActiveModel.sweep_info: result=0 后读三项奖励。
+            if (first != 0 || reader.Remaining() < 3 * sizeof(int32_t)) {
+                state.sweepReady = false;
+                break;
+            }
+            reader.I32(); reader.I32(); reader.I32();
+            state.sweepReady = reader.ok();
             break;
+        case LatestAct::ACT_KING_BACK:
+            // KingBackModel.sweep_info: result 0/4 后读 score/medal/exp/coin。
+            if ((first != 0 && first != 4) || reader.Remaining() < 4 * sizeof(int32_t)) {
+                state.sweepReady = false;
+                break;
+            }
+            reader.I32(); reader.I32(); reader.I32(); reader.I32();
+            state.sweepReady = reader.ok();
+            break;
+        case LatestAct::ACT_ICE:
+            // KBIceModel.as: result 后仅在成功时读取 medal/exp/coin。
+            if (first != 0) {
+                state.sweepReady = false;
+                break;
+            }
+            if (reader.Remaining() < kIceSweepInfoRewardBytes) {
+                state.sweepReady = false;
+                break;
+            }
+            reader.I32(); // medal
+            reader.I32(); // exp
+            reader.I32(); // coin
+            state.sweepReady = reader.ok();
+            break;
+        case LatestAct::ACT_QIAO: {
+            // KBQiaoModel.decodeSweepInfo:369-430：只有 result=0 才消费
+            // medal/exp/coin/rewardNum 与奖励对；1/2/3 分别是无历史成绩、次数不足、冷却。
+            state.sweepReady = false;
+            if (first != 0 || reader.Remaining() < 4 * sizeof(int32_t)) {
+                break;
+            }
+            reader.I32(); // medal
+            reader.I32(); // exp
+            reader.I32(); // coin
+            const int rewardNum = reader.I32();
+            if (rewardNum < 0 ||
+                static_cast<size_t>(rewardNum) > reader.Remaining() / (2 * sizeof(int32_t))) {
+                break;
+            }
+            for (int i = 0; i < rewardNum; ++i) {
+                reader.I32(); // awardIdx
+                reader.I32(); // awardCount
+            }
+            state.sweepReady = reader.ok();
+            break;
+        }
         case LatestAct::ACT_ADVENTURE: {
             // 883 KBAdventureModel.decodeSweepInfo:449-476 有**两个**前导 int：
             // code 与 result，只有 code == 0 且 result ∈ {0,4} 才继续读
@@ -944,29 +968,13 @@ void ParseSweepInfo(const LatestActDesc& desc, LatestActState& state,
             state.sweepReady = (first == 0 && (result == 0 || result == 4));
             break;
         }
-        case LatestAct::ACT_FIND_CORNEL:
-            // 877 ActModel.as:292-321 result == 0 才读奖励。
-            state.sweepReady = (first == 0);
-            break;
-        case LatestAct::ACT_STAR_PRINCESS: {
-            // ActModel.decodeSeepInfo:287-291 不判断 resultType；
-            // 必须像 AS3 一样读完奖励 DTO，不能只收一个结果码就放行。
-            int starCount = 0;
-            int coin = 0;
-            int lilian = 0;
-            state.sweepReady = ReadStarPrincessEndDto(body, size, offset,
-                                                      starCount, coin, lilian);
-            break;
-        }
         case LatestAct::ACT_PUMPKINS_PK:
             // 882 ActModel.decodeSweepInfo:195-227：type == 0 || type == 4 才读奖励并
             // 派发 SWEEP_INFO，其余（1 = 还没成功打完一局）只弹提示。
             state.sweepReady = (first == 0 || first == 4);
             break;
-        case LatestAct::ACT_TREASURE:
         default:
-            // 880 TreasureModel.as:307-356：result != 3。
-            state.sweepReady = (first != 3);
+            state.sweepReady = false;
             break;
     }
 }
@@ -974,9 +982,10 @@ void ParseSweepInfo(const LatestActDesc& desc, LatestActState& state,
 // sweep 响应：确认服务端确实完成扫荡（否则退回游戏流程）。
 void ParseSweepResult(const LatestActDesc& desc, LatestActState& state,
                       const GamePacket& packet, size_t offset) {
-    const BYTE* body = packet.body.data();
     const size_t size = packet.body.size();
     ByteReader reader(packet.body, offset);
+    state.sweepPayloadReady = false;
+    state.sweepRewardEvidence = false;
     if (offset + 4 > size) {
         state.sweepReady = false;
         return;
@@ -985,31 +994,82 @@ void ParseSweepResult(const LatestActDesc& desc, LatestActState& state,
     const int result = reader.I32();
     state.lastSweepResult = result;
     switch (desc.id) {
-        case LatestAct::ACT_QIAO:
-            // 808 Act808SweepWin.as:104-118 / Act808ErrorCode.errorCodeSweep：
-            // result == 0 是扫荡成功，4 是「奖励已发完但仍算成功」。
-            state.sweepReady = (result == 0 || result == 4);
-            break;
-        case LatestAct::ACT_STAR_PRINCESS: {
-            // ActModel.decodeSeep:294-300 与 end_game 的字段布局相同。
-            // 实际模型不判断 resultType；只有完整结算才算扫荡被接受，
-            // 旧错误码枚举不能替代 DTO，单独的错误码也不能视作成功。
-            state.sweepReady = false;
-            if (size - offset < 8) {
+        case LatestAct::ACT_APPLE:
+            // AppleModel: result + two opaque + medal/exp/coin/score/bestRecord.
+            if (result == 3 || reader.Remaining() < kAppleSettlementInts * sizeof(int32_t)) {
+                state.sweepReady = false;
                 break;
             }
-            offset += 8;  // playCount, frozenTime；流程随后通过 open_ui 回查
-            int starCount = 0;
-            int coin = 0;
-            int lilian = 0;
-            state.sweepReady = ReadStarPrincessEndDto(body, size, offset,
-                                                      starCount, coin, lilian);
+            for (size_t i = 0; i < kAppleSettlementInts; ++i) reader.I32();
+            state.sweepReady = reader.ok();
+            break;
+        case LatestAct::ACT_FRUIT:
+            // ActiveModel.sweep: result + three opaque + three reward amounts + score.
+            if (result == 3 || reader.Remaining() < kFruitSweepSettlementInts * sizeof(int32_t)) {
+                state.sweepReady = false;
+                break;
+            }
+            for (size_t i = 0; i < kFruitSweepSettlementInts; ++i) reader.I32();
+            state.sweepReady = reader.ok();
+            break;
+        case LatestAct::ACT_KING_BACK:
+            // KingBackModel.sweep: result 0/4 + nine settlement fields。
+            if ((result != 0 && result != 4) ||
+                reader.Remaining() < kKingBackSweepSettlementInts * sizeof(int32_t)) {
+                state.sweepReady = false;
+                break;
+            }
+            for (size_t i = 0; i < kKingBackSweepSettlementInts; ++i) reader.I32();
+            state.sweepReady = reader.ok();
+            break;
+        case LatestAct::ACT_ICE:
+            // KBIceModel.as: sweep = result, medal, exp, coin, sweepCnt.
+            if (reader.Remaining() < kIceSweepResultBytes - sizeof(int32_t)) {
+                state.sweepReady = false;
+                break;
+            }
+            reader.I32(); // medal
+            reader.I32(); // exp
+            reader.I32(); // coin
+            reader.I32(); // sweepCnt（服务端实际扫荡数，不是请求数）
+            state.sweepReady = (result == 0 && reader.ok());
+            break;
+        case LatestAct::ACT_QIAO: {
+            // KBQiaoModel.decodeSweep:433-486 无论 result 都读取固定字段和奖励对，
+            // 也没有调用 errorCodeSweep。-1 可能是服务端非标准回包，也可能仍是本地
+            // unknown sentinel；这里只建立 DTO/奖励证据，不把 result 单独当成功码。
+            if (reader.Remaining() < kQiaoSweepFixedInts * sizeof(int32_t)) {
+                state.sweepReady = false;
+                break;
+            }
+            reader.I32(); // playCount
+            reader.I32(); // restCdTime
+            const int medal = reader.I32();
+            const int totalNum = reader.I32();
+            const int exp = reader.I32();
+            const int coin = reader.I32();
+            const int rewardNum = reader.I32();
+            if (rewardNum < 0 ||
+                static_cast<size_t>(rewardNum) > reader.Remaining() / (2 * sizeof(int32_t))) {
+                state.sweepReady = false;
+                break;
+            }
+            bool rewardEvidence = medal != 0 || totalNum != 0 || exp != 0 || coin != 0;
+            for (int i = 0; i < rewardNum; ++i) {
+                reader.I32(); // awardIdx
+                const int awardCount = reader.I32();
+                rewardEvidence = rewardEvidence || awardCount != 0;
+            }
+            state.sweepPayloadReady = reader.ok();
+            state.sweepRewardEvidence = rewardEvidence && reader.ok();
+            // Only the post-sweep count requery decides whether this operation applied.
+            state.sweepReady = false;
             break;
         }
         case LatestAct::ACT_PUMPKINS_PK:
             // 882 ActModel.decodeSweepInfo:195-227 是 SWF 里唯一判断扫荡结果的地方：
             // 只有 type == 0 || type == 4 才读奖励，其余只弹提示、等于没扫。
-            // 它没有像 880 那样用「!= 3」的宽松判据，这里也不能放宽——
+            // 不能使用宽松的「非失败码即成功」判据，这里也不能放宽——
             // 否则 1（还没成功打完一局）/2（次数不足）/3（冷却中）都会被当成扫成功。
             state.sweepReady = (result == 0 || result == 4);
             break;
@@ -1020,36 +1080,41 @@ void ParseSweepResult(const LatestActDesc& desc, LatestActState& state,
             // 不能落到下面 fallback 的「!= 3」：883 的 1/2/3 都不是成功码。
             state.sweepReady = (result == 0 || result == 4);
             break;
-        case LatestAct::ACT_FIND_CORNEL:
-        case LatestAct::ACT_FIGHT_EVILS:
-        case LatestAct::ACT_TREASURE:
         default:
-            // 与旧周活动统一标准逐字一致：扫荡只看 result != 3
-            // （ad5143f^:src/hook/activity_minigames.cpp:242
-            //  `if (waitForResponse() && ACT685_STATE.endResult.load() != 3)`）。
-            // AS3 各 Model 也都是 `if (params.result != 3)` 才读奖励：
-            // ActModel.as:294-347（721/877）、ActModel.as:215-240（730）、
-            // TreasureModel.as:79-136（880）。
-            // 注意 11（冷却中）、12（次数不足）也会被这条宽松判据当成成功——
-            // 所以调用方必须在扫荡前把冷却等干净（WaitForCooldown），
-            // 不能靠结果码去兜。
-            state.sweepReady = (result != 3);
+            state.sweepReady = false;
             break;
     }
 }
 
+// 冰冻挑战过程回包：challenge_refresh 成功时还带 totalAward，hit 只有 result。
+void ParseIceProcess(LatestActState& state, const GamePacket& packet, size_t offset,
+                     PendingOp op) {
+    ByteReader reader(packet.body, offset);
+    if (reader.Remaining() < sizeof(int32_t)) {
+        state.lastIceProcessResult = -1;
+        return;
+    }
+    const int result = reader.I32();
+    if (op == PendingOp::IceRefresh && result == 0) {
+        if (reader.Remaining() < sizeof(int32_t)) {
+            state.lastIceProcessResult = -1;
+            return;
+        }
+        reader.I32(); // totalAward
+    }
+    state.lastIceProcessResult = reader.ok() ? result : -1;
+}
+
 // end_game 响应：确认这一局真的被服务端结算了，而不是「包发出去了」就算完。
-// 各活动首个字段都是结果码（名称不同：result / resultType），但语义不完全一样：
-//   880 TreasureModel.as:137-146：result != 3 才读结算字段（3 = 校验失败/未通过）；
-//   882 ActModel.as:161-193 同样只有 type == 3 是数据异常。
-//   730 ActModel.decodeEndGame:142-167：resultType == 4 表示通关（isPass），其余仍会结算。
-//   721/877/808 的 AS3 不判结果码，直接读结算字段。
-// 因此这里只把「明确的失败码」判成失败：880/882 的 3。
+// 各活动按自己的 AS3 结果码和字段布局判断；当前 882 的 type=3 是明确失败，
+// 705/782/885/762/808/883 使用各自的专用解析分支。
 void ParseEndGame(const LatestActDesc& desc, LatestActState& state,
                   const GamePacket& packet, size_t offset) {
     const BYTE* body = packet.body.data();
     const size_t size = packet.body.size();
     ByteReader reader(packet.body, offset);
+    state.endPayloadReady = false;
+    state.endRewardEvidence = false;
     if (offset + 4 > size) {
         state.lastEndResult = -1;
         state.endSettled = false;
@@ -1057,32 +1122,60 @@ void ParseEndGame(const LatestActDesc& desc, LatestActState& state,
     }
     const int result = reader.I32();
     state.lastEndResult = result;
-    state.endStarCount = -1;
-    state.endCoin = -1;
-    state.endLilian = -1;
     switch (desc.id) {
-        case LatestAct::ACT_TREASURE:
+        case LatestAct::ACT_APPLE:
+            // AppleModel: result + two opaque + medal/exp/coin/score/bestRecord.
+            if (result == 3 || reader.Remaining() < kAppleSettlementInts * sizeof(int32_t)) {
+                state.endSettled = false;
+                break;
+            }
+            for (size_t i = 0; i < kAppleSettlementInts; ++i) reader.I32();
+            state.endSettled = reader.ok();
+            break;
+        case LatestAct::ACT_FRUIT:
+            // ActiveModel.end_game: result + two opaque + three reward amounts + score.
+            if (result == 3 || reader.Remaining() < kFruitEndSettlementInts * sizeof(int32_t)) {
+                state.endSettled = false;
+                break;
+            }
+            for (size_t i = 0; i < kFruitEndSettlementInts; ++i) reader.I32();
+            state.endSettled = reader.ok();
+            break;
+        case LatestAct::ACT_KING_BACK:
+            // 885 end_game: result + restPlayCount/restCdTime/finishedNum/score/
+            // medal/exp/coin/isFirst (sweepNum is a local constant in the AS3 model).
+            if ((result != 0 && result != 4) ||
+                reader.Remaining() < kKingBackEndSettlementInts * sizeof(int32_t)) {
+                state.endSettled = false;
+                break;
+            }
+            for (size_t i = 0; i < kKingBackEndSettlementInts; ++i) reader.I32();
+            state.endSettled = reader.ok();
+            break;
+        case LatestAct::ACT_ICE: {
+            // KBIceModel.END_GAME: result + two opaque ints + medal/exp/coin.
+            // AS3 consumes and displays this DTO without classifying result; result=4 is
+            // therefore uncertain until the reward fields and game_info requery agree.
+            if (reader.Remaining() < kIceEndBytes - sizeof(int32_t)) {
+                state.endSettled = false;
+                break;
+            }
+            reader.I32(); // opaque
+            reader.I32(); // opaque
+            const int medal = reader.I32();
+            const int exp = reader.I32();
+            const int coin = reader.I32();
+            state.endPayloadReady = reader.ok();
+            state.endRewardEvidence = state.endPayloadReady.load() &&
+                                      (medal != 0 || exp != 0 || coin != 0);
+            // result==0 remains the only AS3-independent success code. A nonzero result
+            // is handled by the caller only when state evidence proves the operation landed.
+            state.endSettled = (result == 0 && state.endPayloadReady.load());
+            break;
+        }
         case LatestAct::ACT_PUMPKINS_PK:
             state.endSettled = (result != 3);
             break;
-        case LatestAct::ACT_STAR_PRINCESS: {
-            // ActModel.decodeEndGame:154-160：resultType, playCount, frozenTime, DTO。
-            state.endSettled = false;
-            if (size - offset < 8) {
-                break;
-            }
-            offset += 8;  // playCount, frozenTime；流程随后通过 open_ui 回查
-            int starCount = 0;
-            int coin = 0;
-            int lilian = 0;
-            if (ReadStarPrincessEndDto(body, size, offset, starCount, coin, lilian)) {
-                state.endStarCount = starCount;
-                state.endCoin = coin;
-                state.endLilian = lilian;
-                state.endSettled = true;
-            }
-            break;
-        }
         case LatestAct::ACT_ADVENTURE: {
             // 4 关联受伤离场，不是可以据此扫荡的满分标志。
             state.endSettled = false;
@@ -1102,11 +1195,39 @@ void ParseEndGame(const LatestActDesc& desc, LatestActState& state,
             }
             break;
         }
+        case LatestAct::ACT_QIAO: {
+            // KBQiaoModel.decodeEndGame:173-226 与 sweep 使用同一类 DTO：
+            // result + playCount/restCdTime + 4 个汇总字段 + reward 对。
+            // AS3 不按 result 分支，但不能把只读到首 int 的截断回包算作成功。
+            if (reader.Remaining() < kQiaoSweepFixedInts * sizeof(int32_t)) {
+                state.endSettled = false;
+                break;
+            }
+            reader.I32(); // playCount
+            reader.I32(); // restCdTime
+            const int medal = reader.I32();
+            const int totalNum = reader.I32();
+            const int exp = reader.I32();
+            const int coin = reader.I32();
+            const int rewardNum = reader.I32();
+            if (rewardNum < 0 ||
+                static_cast<size_t>(rewardNum) > reader.Remaining() / (2 * sizeof(int32_t))) {
+                state.endSettled = false;
+                break;
+            }
+            bool rewardEvidence = medal != 0 || totalNum != 0 || exp != 0 || coin != 0;
+            for (int i = 0; i < rewardNum; ++i) {
+                reader.I32(); // awardIdx
+                const int awardCount = reader.I32();
+                rewardEvidence = rewardEvidence || awardCount != 0;
+            }
+            state.endPayloadReady = reader.ok();
+            state.endRewardEvidence = rewardEvidence && reader.ok();
+            state.endSettled = state.endPayloadReady.load();
+            break;
+        }
         default:
-            // 730 的 resultType 只是「是否通关」，不是「是否结算」，非 4 也可能正常发奖；
-            // 877/808 的 AS3 完全不看这个字段（KBQiaoModel.decodeEndGame:175-183）。
-            // 收到回包即视为已结算。
-            state.endSettled = true;
+            state.endSettled = false;
             break;
     }
 }
@@ -1121,40 +1242,25 @@ void ParseEndGame(const LatestActDesc& desc, LatestActState& state,
 // ---------------------------------------------------------------------------
 std::vector<int32_t> BuildEndGameBody(const LatestActDesc& desc, int seed,
                                       const LatestActState* state) {
-    const uint32_t userId = g_userId.load();
     const int score = desc.targetScore;
 
     switch (desc.id) {
-        case LatestAct::ACT_STAR_PRINCESS:
-            // [end_game] —— 721 的结算包不带任何参数
-            // （ActMainView.as:284 与 :416 都只发操作串）。星级完全靠游戏内
-            // game_event 累计，见 TryPlayOnce 里逐包发送的累计值序列。
-            return {};
+        case LatestAct::ACT_APPLE:
+            // Apple GameControl: [end_game, score, checkCode]；checkCode 不做掩码。
+            return {state != nullptr && score > 0 ? score : 0, seed};
 
-        case LatestAct::ACT_FIND_CORNEL: {
-            // [end_game, checkCode, 茱萸数, 16 个奖励计数]
-            // ActivityGame.onReqEndGame:220-238：
-            //   checkCode = DataCenter.checkCode & (uid % DataCenter.checkCode)
-            //   arr = [END_GAME, checkCode, _zuyuNum]，再补 EScene.AWARD_LIST.length - 4 = 16 个
-            std::vector<int32_t> body{MaskedCheckCode(seed), score};
-            AppendZeros(body, kFindCornelAwardSlots);
-            return body;
-        }
+        case LatestAct::ACT_FRUIT:
+            // GameView: [end_game, 0, score, randomCode * (uid % 1000) * (checkCode + 1)]。
+            return {0, state != nullptr && score > 0 ? score : 0,
+                    QiaoCheckCode(state ? state->fruitRandomCode.load() : 0, seed)};
 
-        case LatestAct::ACT_FIGHT_EVILS:
-            // [end_game, end_type, check_num, score]
-            // ActMainView.as:450-457（计时满 120 秒）：
-            //   end_type = 4; check_num = uid % 1000 + check_code + score + end_type
-            return {4, static_cast<int>(userId % 1000u) + seed + score + 4, score};
-
-        case LatestAct::ACT_TREASURE:
-            // [end_game, code, goldNum, result]
-            // GameControl.as:43-48：code = checkCode & (uid % checkCode)，
-            // result 由 GameUI.endGame 给出：1 = 时间到，2 = 提前结束。
-            // 完整打完一局是「90 秒走完」，也就是 result = 1
-            // （GameUI.as:412-421 endGame: result = gameTime == 0 ? 1 : 2）。
-            // 送 2 等于自报「提前结束」，与「完整跑完」的语义相反。
-            return {MaskedCheckCode(seed), score, 1};
+        case LatestAct::ACT_KING_BACK:
+            // GameControl: [end_game, checkCode & (uid % checkCode), score, isPass]。
+            // 过程全在客户端本地，提交完整通关标志。
+            // GameUI.as:118/121 初始时间和生命均为100；不操作直到超时，
+            // GameControl.as:53-59 按 2 * restLife 补分，再以 isPass=1 结算。
+            return {MaskedCheckCode(seed), state != nullptr ? kKingBackTimeoutScore : 0,
+                    state != nullptr ? 1 : 0};
 
         case LatestAct::ACT_PUMPKINS_PK: {
             // [end_game, checkCode, medal, isWin, 12 个奖励计数]
@@ -1163,7 +1269,7 @@ std::vector<int32_t> BuildEndGameBody(const LatestActDesc& desc, int seed,
             //   arr = [END_GAME, checkCode, ActivityData.gameMedal, lose ? 0 : 1]
             //   newArr = arr.concat(ActivityData.gameGetBonusList)   // 12 个 0
             // lose = 0 表示正常通关（ActMainViewBase.as:218-234 杀满 87 只怪时调
-            // onReqEndGame(0)），与 730/880 里 1 = 成功的方向相反。
+            // onReqEndGame(0)），与部分活动中 1 = 成功的方向相反。
             // gameMedal 只在 award == 23 时自增（Ai_Monster.as:82-97）。
             // 奖励按客户端报的这 12 个计数 + 勋章数发：报全 0 等于自报「通关但一只怪
             // 没打」，只能拿保底。start_game 下发了整张掉落表，本地按满通关口径把它
@@ -1201,6 +1307,10 @@ std::vector<int32_t> BuildEndGameBody(const LatestActDesc& desc, int seed,
             return body;
         }
 
+        case LatestAct::ACT_ICE:
+            // [game_over]：KBIceSendAction.as 无业务参数。
+            return {};
+
         case LatestAct::ACT_ADVENTURE:
             // [end_game, endFlag]：正常超时或主动退出时使用 0；
             // 成绩由 play_game 累计，客户端结算请求不包含目标分。
@@ -1216,15 +1326,14 @@ std::vector<int32_t> BuildEndGameBody(const LatestActDesc& desc, int seed,
 // ---------------------------------------------------------------------------
 std::vector<int32_t> BuildStartGameBody(const LatestActDesc& desc, LatestActState& state) {
     switch (desc.id) {
-        case LatestAct::ACT_STAR_PRINCESS:
-            return {1};                         // [start_game, 1]
-        case LatestAct::ACT_FIND_CORNEL:
-            // [start_game, flag]，ActivityGame.as:210-217：flag = (isPop == 1) ? 1 : 0
-            return {state.ruleFlag.load() == 1 ? 1 : 0};
-        case LatestAct::ACT_FIGHT_EVILS:
-            return {1};                         // [start_game, 1]
-        case LatestAct::ACT_TREASURE:
-            // [start_game, promptFlag]，EntryControl.as:83-86
+        case LatestAct::ACT_APPLE:
+            // EntryControl: [start_game, promptFlag]。
+            return {state.ruleFlag.load()};
+        case LatestAct::ACT_FRUIT:
+            // MainView: [start_game, ruleFlag]。
+            return {state.ruleFlag.load()};
+        case LatestAct::ACT_KING_BACK:
+            // EntryControl: [start_game, promptFlag]。
             return {state.ruleFlag.load()};
         case LatestAct::ACT_PUMPKINS_PK:
             // [start_game, status]，ActMainViewBase.as:171-175：
@@ -1236,6 +1345,9 @@ std::vector<int32_t> BuildStartGameBody(const LatestActDesc& desc, LatestActStat
             // [start_game, popRule]，KBQiaoControl.sendStartGame:47-51：
             //   popRule = KBDataCenter.instance.isPop = open_ui 的第 8 个 int。
             return {state.ruleFlag.load()};
+        case LatestAct::ACT_ICE:
+            // [start_game]：KBIceSendAction.as 不附加参数。
+            return {};
         case LatestAct::ACT_ADVENTURE:
             // game_info.isPop=0只决定先显示说明，不是本次开始请求的最终参数。
             // KBBatttleView.init将info.mc置于第1帧，startBtnHandler默认设置
@@ -1248,34 +1360,11 @@ std::vector<int32_t> BuildStartGameBody(const LatestActDesc& desc, LatestActStat
 }
 
 // start_game 被拒时的可读原因。
-// 各活动的拒绝码不是同一套，只能逐活动翻译已核对过的部分：
-//   721 ActModel.decodeBeginGame:127-148  → 1 次数用光 / 2 冷却中 / 3 还在游戏中
-//   730 Act730ErrorCode.errorCodeStartGame → 10 游戏中 / 11 在冷却 / 12 没次数了 / 13 支付中
-//   808 Act808ErrorCode.errorCodeStartGame → 与 882 完全相同的 10/11/12/13
-//   883 KBAdventureModel.errorCodeStartGame → 与 882 完全相同的 10/11/12/13
-// 其余活动没有可引用的枚举，原样回显数字，别把猜测写成结论。
+// 只翻译已核对过的当前活动拒绝码，其余结果原样回显。
 std::wstring StartFailureText(const LatestActDesc& desc, int result) {
-    if (desc.id == LatestAct::ACT_FIGHT_EVILS) {
-        switch (result) {
-            case 10: return L"result=10 游戏中";
-            case 11: return L"result=11 在冷却";
-            case 12: return L"result=12 没次数了";
-            case 13: return L"result=13 支付中";
-            default: break;
-        }
-    } else if (desc.id == LatestAct::ACT_STAR_PRINCESS) {
-        switch (result) {
-            case 1: return L"result=1 次数已用光";
-            case 2: return L"result=2 冷却中";
-            case 3: return L"result=3 还在游戏中";
-            default: break;
-        }
-    } else if (desc.id == LatestAct::ACT_PUMPKINS_PK || desc.id == LatestAct::ACT_QIAO ||
-               desc.id == LatestAct::ACT_ADVENTURE) {
-        // 882 Act882ErrorCode.errorCodeStartGame:13-40 与 808
-        // Act808ErrorCode.errorCodeStartGame 是同一套数字，883
-        // KBAdventureModel.errorCodeStartGame:29-56 又与前两者逐字相同：
-        // 10 游戏中 / 11 在冷却 / 12 没次数了 / 13 支付中。
+    if (desc.id == LatestAct::ACT_PUMPKINS_PK || desc.id == LatestAct::ACT_QIAO ||
+        desc.id == LatestAct::ACT_ADVENTURE) {
+        // 882、808 与 883 使用相同的 10/11/12/13 错误码。
         switch (result) {
             case 10: return L"result=10 还在游戏中";
             case 11: return L"result=11 还在冷却中";
@@ -1352,133 +1441,14 @@ std::vector<int32_t> SolveAdvMove(int type, const std::array<int, kAdvBoardSlots
 // 凭空造包。凡是 AS3 有过程包的，必须逐条补上——start_game 直接接 end_game 等于
 // 跳过整局，服务端算出来的成绩是空的。
 //
-// 节拍：包数包序照 AS3，间隔不照 AS3。全部旧周活动与本模块的实测结论一致——只有
-// 极少数活动真的卡 AS3 时序，绝大多数活动把多个过程包按 200~300ms 连发就能正常
-// 结算（730 用 200ms、808 用 300ms，都是这个档位）。所以默认 200~300ms，不要为了
-// 「逼真」把一局铺满 AS3 的游戏时长：照抄 AS3 逐秒重放会让每局白等几十秒，整批活动
-// 拖成几十分钟，而服务端并不会因此多认一分。升档的唯一依据是实测——跑完对 trace，
-// 结算分 < 本地上报分或结算被拒，才逐档放慢并重测。目前唯一实测证明必须卡的是 721
-// （见该分支注释），那是特例，新接活动没有实测依据时一律从 200~300ms 起步。
+// 节拍：包数包序照 AS3，间隔不照 AS3。多数活动把多个过程包按 200~300ms 连发
+// 就能正常结算，所以默认从这个档位起步；只有对 trace 发现结算分不符或结算被拒时，
+// 才逐档放慢并重测。
 // ---------------------------------------------------------------------------
 bool RunPlayProcess(const LatestActDesc& desc, LatestActState& state) {
     auto running = []() { return g_latestBatchRunning.load(); };
 
     switch (desc.id) {
-        case LatestAct::ACT_STAR_PRINCESS: {
-            // 721 采菊东篱下：过程包必须复现 AS3 真实一局的三类特征。
-            // 这是全模块唯一实测证明必须卡 AS3 时序的分支，属于特例而非通则（节拍
-            // 通则见函数头）。新接活动不要照抄这里的 90 秒。
-            // 此前按「120ms × 400 包」的最小路径 48 秒打完一局且从不发飞星事件，
-            // 与真实客户端的行为画像对不上（时长只有 GAME_TIME 的一半多、事件频率
-            // 是真客户端的 8 倍、满 400 分里最多 270 分来自飞星却一条标记包没有），
-            // 服务端核账不过，这一局就废了。逐条对照 AS3：
-            //
-            //   ① 普通星：ActMainView.as:556-573  每次跳跃落地发一次【累计】分
-            //      _starCount（一跳捡 1~4 颗，不是每颗一包）；
-            //   ② 飞星：ActMainView.onTimer:408   每 10 秒出现一颗
-            //      （_starTimer % 10 == 0），checkCollesion:611-629 接住后
-            //      _starCount += 30 并发 _starCount + 10000 标记包；
-            //   ③ 时长：ActMainViewBase.as:21     GAME_TIME = 90，
-            //      onTimer:416 计时走完才发 end_game。721 的服务端会按实时长核账
-            //      （48 秒那版结算分只有上报的一半多），所以这一支必须撑满 90 秒；
-            //      这是实测结论，不是所有活动的通用要求。
-            //
-            // start_game 的 ActStartInfoDto.awardList 在 721 客户端没有任何
-            // 消费者（全仓库 grep 无读取点），不是计分脚本，不能拿它当账本。
-            //
-            // 重放节奏（用户指定）：发一条 game_event → 等服务端回包（1s
-            // 兜底；实测该 op 无回音，等效 ~1.3s 固定间隔）→ 300ms 后发下
-            // 一条。事件序列不变：10 的
-            // 倍数秒（t=10..80，共 8 颗）发飞星 +30 标记包；奇数秒发普通星
-            // 累计包（+4/+3 交替，收官 5 跳 +4）。末条恰好累计到满分 400，
-            // 交 end_game。playEventAcks 由回包处理器对 game_event 回音计数。
-            // 历史：200ms 固定间隔实测服务端只认 58/65 星（节流）；更早的
-            // 等回包版"只记 1 分"是误读——1 是 open_ui 的 maxScore（成功
-            // 标志位），当时 DTO 解析失败没读到真分数。
-            constexpr int kGameDurationSec = 90;    // ActMainViewBase.GAME_TIME
-            constexpr int kFlyStarPeriodSec = 10;   // ActMainView.onTimer 飞星周期
-            constexpr int kFlyStarBonus = 30;       // ActMainView.as:622
-            constexpr int kMaxScore = 400;          // EDataType.MAX_SCORE
-
-            state.playProcessFailValue = -1;
-            state.playProcessSendError = 0;
-
-            constexpr int kAckWaitMs = 1000;   // 兜底：回包超时也继续（实测
-                                               // game_event 无回音，等效固定间隔）
-            constexpr int kInterEventMs = 300; // 回包后再等 300ms 发下一条
-            const auto waitAckThenGap = [&]() {
-                const uint32_t expect =
-                    state.playEventAcks.load(std::memory_order_relaxed) + 1;
-                // 回音是"锦上添花"：等到就提前走，等不到就按固定间隔继续，
-                // 所以这里只取超时/停止的结果，不区分两者。
-                WaitForCondition(
-                    [&state, expect]() {
-                        return state.playEventAcks.load(std::memory_order_relaxed) >= expect;
-                    },
-                    kAckWaitMs,
-                    10);
-                ManagedThread::SleepCancellable(kInterEventMs);
-            };
-
-            int starCount = 0;
-            int regularSlot = 0;   // 奇数秒跳跃事件序号（共 45 个）
-            for (int sec = 1; sec <= kGameDurationSec; ++sec) {
-                if (!running() || ManagedThread::StopRequested()) {
-                    state.playProcessFailValue = -2;
-                    return false;
-                }
-                if (sec % kFlyStarPeriodSec == 0 && sec < kGameDurationSec) {
-                    starCount += kFlyStarBonus;
-                    if (!SendLatestPacket(desc.id, "game_event",
-                                                {starCount + 10000})) {
-                        state.playProcessFailValue = starCount;
-                        state.playProcessSendError = WSAGetLastError();
-                        return false;
-                    }
-                    waitAckThenGap();
-                } else if (sec % 2 == 1) {
-                    // +4/+3 交替凑满 160 颗普通星（45 跳 = 25×4 + 20×3），
-                    // 与飞星 240 合计恰为满分 400，收官一跳正好落在 400。
-                    const int inc = (regularSlot < 40) ? ((regularSlot % 2 == 0) ? 4 : 3) : 4;
-                    ++regularSlot;
-                    starCount += inc;
-                    if (!SendLatestPacket(desc.id, "game_event", {starCount})) {
-                        state.playProcessFailValue = starCount;
-                        state.playProcessSendError = WSAGetLastError();
-                        return false;
-                    }
-                    waitAckThenGap();
-                }
-            }
-            // 全程单调、不越过满分（飞星后最高 380+10000，最后一条是干净的 400）。
-            return starCount == kMaxScore;
-        }
-
-        case LatestAct::ACT_FIGHT_EVILS: {
-            // 730 智斗恶灵：过程中唯一的包是 [sub_hp]（无参）。
-            //   main/Role.as:160-176        角色撞到怪时 item.beHit(2) 并发 [SUB_HP]
-            //   main/ai/Ai_Monster.as:83-90 怪跑到 x<0 逃走时发 [SUB_HP]
-            // 服务端回 leftLife（ActModel.decodeBeHurt:136-140），打到 0 这一局就结束，
-            // 因此次数按 start_game 下发的 hp 封顶，留一条命收尾。
-            const int hp = state.startHp.load();
-            int hits = (hp > 1 && hp <= 200) ? hp - 1 : 0;
-            if (hits > 30) {
-                hits = 30;   // 血条走到底即可；end_type=4（时间到）本身与剩余生命无关
-            }
-            for (int i = 0; i < hits; ++i) {
-                if (!running()) {
-                    return false;
-                }
-                if (!SendLatestPacket(desc.id, "sub_hp")) {
-                    return false;
-                }
-                if (!ManagedThread::SleepCancellable(200)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-
         case LatestAct::ACT_QIAO: {
             // 808 欢乐跷跷板：过程包是 [gameing, 类型 id, checkCode]，每接到一只怪发一条
             // （KBPerker.render:100-153 —— 命中后 sendGaming(this.type)，且只有非闪电类型
@@ -1538,9 +1508,30 @@ bool RunPlayProcess(const LatestActDesc& desc, LatestActState& state) {
             return true;
         }
 
+        case LatestAct::ACT_ICE: {
+            // KBBatttleView/KBPerker：每完成一波发送 challenge_refresh(1..30)。
+            // challenge_hit 只在受击时发送；自动路径不构造受击，因此不发送 hit。
+            state.lastIceProcessResult = -1;
+            for (int wave = 1; wave <= kIceChallengeWaveCount; ++wave) {
+                if (!running() || ManagedThread::StopRequested()) return false;
+                {
+                    PendingOpGuard guard(state, PendingOp::IceRefresh);
+                    if (!SendLatestPacket(desc.id, "challenge_refresh", {wave}) ||
+                        !WaitForResponse(state, kActionTimeoutMs + kWaitMarginMs)) {
+                        return false;
+                    }
+                }
+                if (state.lastIceProcessResult.load() != 0) return false;
+                if (wave != kIceChallengeWaveCount &&
+                    !ManagedThread::SleepCancellable(kIceChallengeGapMs)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         default:
-            // 877/880/882：AS3 整局都不发中间包，分数与奖励全在本地累计，
-            // 结算时一次性回传（880 的金币、882 的 gameGetBonusList…）。
+            // 其余当前活动的 AS3 整局都不发中间包，结算时一次性回传。
             return true;
     }
 }
@@ -1552,16 +1543,14 @@ bool RunPlayProcess(const LatestActDesc& desc, LatestActState& state) {
 // 之后每次 start_game 都只会回「游戏中」，活动再也打不开——表现就是
 // 「这几个活动没一个能用」。
 //
-// AS3 客户端重开页面时也是这么自救的：ActivityData.checkCode 还是初值 0，
-// 于是 end_game 的校验位带 0（730 ActMainViewBase.onReqEndGame:175-178、
-// 721 ActMainView.onReqEndGame:284/:416 都只发操作串），服务端据此把上一局
-// 判成异常结束并释放会话。这里照抄这个行为：seed 强制 0。
+// AS3 客户端重开页面时会用初始校验状态发送结束操作，服务端据此释放上一局
+// 残留会话。这里沿用这个行为：seed 强制 0。
 bool CloseStaleSession(const LatestActDesc& desc, LatestActState& state) {
     bool answered = false;
     {
         PendingOpGuard guard(state, PendingOp::EndGame);
         const bool sent =
-            SendLatestPacket(desc.id, "end_game", BuildEndGameBody(desc, 0, nullptr));
+            SendLatestPacket(desc.id, desc.endOp, BuildEndGameBody(desc, 0, nullptr));
         if (sent && WaitForResponse(state, kActionTimeoutMs + kWaitMarginMs)) {
             answered = true;
         }
@@ -1591,16 +1580,13 @@ bool ProbeSweepReady(const LatestActDesc& desc, LatestActState& state) {
 // 把剩余次数一次扫完，不能只扫一次就收工。
 // 各活动的 AS3 扫荡窗口一律把剩余次数一次交上去（_curCnt / cnt / _playTime），
 // 服务端自己结算多局，客户端不再 for 循环逐次发：
-//   721 ActSweepWin.as:84             [SWEEP, _curCnt]
-//   877 ActSweepWin.as:77             [SWEEP, _curCnt]
-//   730 Act730SweepWin.as:79          [SWEEP, _curCnt]
-//   880 SweepUI.as:80                 [GET_SWEEP, _curCnt]
-//   882 ActSweepWin.as:61             [SWEEP, int(_changePanel.text)]
+// 当前活动的扫荡窗口都把剩余次数一次交给服务端；882 的客户端字段为
+// ActSweepWin._changePanel，其他活动使用各自等价的次数字段。
 // 所以这里恒发一包、带次数，只等一次回包。
 //
 // 本函数只管「发 sweep + 等回包」，不负责前置的 sweep_info：两条调用路径都已经
 // 各自按 AS3 顺序探过一次（③ 直接扫荡前探、④ 打完一局后探），再探一次纯属多发。
-// 返回 true 表示这次扫荡被服务端接受（回包 result 表明 sweepReady）。
+// 返回 true 表示回包已按该活动 DTO 消费；最终是否落账由调用方回查次数确认。
 bool SweepRemaining(const LatestActDesc& desc, LatestActState& state) {
     const int count = state.playCount.load() > 0 ? state.playCount.load() : 1;
     if (!g_latestBatchRunning.load()) {
@@ -1608,17 +1594,14 @@ bool SweepRemaining(const LatestActDesc& desc, LatestActState& state) {
     }
 
     // 扫荡被回 11 就是「冷却中」：结算后服务端会挂一个很短的冷却
-    // （实测 880 结算后 open_ui 的 restCdTime = 1），此时扫荡必被拒。
+    // （实测结算后 open_ui 的 restCdTime 可能短暂为 1），此时扫荡必被拒。
     // 冷却秒数不可靠，唯一稳的做法是重试：隔 2 秒再发，最多 3 次。
     // 12（次数不足）与 3（校验失败）不重试，重试也只会再被拒一次。
     //
-    // 冷却码有两套：730 一族（含 880）是 11，而 721 / 882 / 808 是另一套——
-    // 721 Act721ErrorCode.errorCodeSweep、882 Act882ErrorCode.errorCodeSweep:117-140
-    // 与 808 Act808ErrorCode.errorCodeSweep:307-330 都是
-    // 3 = 冷却中、1 = 还没成功打完一局、2 = 次数不足。
-    // 这套活动按 11 去重试等于永远不重试，冷却一过就整段放弃。
-    const bool sweepErrorCodeSetB = (desc.id == LatestAct::ACT_STAR_PRINCESS ||
-                                     desc.id == LatestAct::ACT_PUMPKINS_PK ||
+    // 冷却码有两套：882/808 使用 3，其他当前活动使用 11。
+    // 3 表示冷却中、1 表示还没成功打完一局、2 表示次数不足；
+    // 对使用 11 的活动，冷却一过即可重试。
+    const bool sweepErrorCodeSetB = (desc.id == LatestAct::ACT_PUMPKINS_PK ||
                                      desc.id == LatestAct::ACT_QIAO);
     const int cooldownCode = sweepErrorCodeSetB ? 3 : 11;
     constexpr int kSweepAttempts = 3;
@@ -1650,6 +1633,8 @@ bool SweepRemaining(const LatestActDesc& desc, LatestActState& state) {
             }
         }
         state.sweepReady = false;
+        state.sweepPayloadReady = false;
+        state.sweepRewardEvidence = false;
         state.lastSweepResult = -1;
         {
             PendingOpGuard guard(state, PendingOp::Sweep);
@@ -1658,11 +1643,18 @@ bool SweepRemaining(const LatestActDesc& desc, LatestActState& state) {
                 return false;
             }
         }
-        if (state.sweepReady.load()) {
+        if (state.sweepReady.load() ||
+            (desc.id == LatestAct::ACT_QIAO && state.sweepPayloadReady.load() &&
+             state.lastSweepResult.load() != 3)) {
             return true;
         }
+        if (desc.id == LatestAct::ACT_ICE) {
+            // Ice 的 AS3 只消费 sweep 回包字段，没有公开扫荡错误码映射；
+            // 不把其它活动的 11 猜成冷却码，避免未知结果时重复扣次数。
+            return false;
+        }
         if (state.lastSweepResult.load() != cooldownCode) {
-            return false;   // 不是冷却，重试无意义
+            return false;   // 不是已知冷却码，重试无意义
         }
         Notify(desc.id, L"扫荡遇到冷却（result=" + std::to_wstring(cooldownCode) + L"），" +
                             std::to_wstring(kSweepAttempts - attempt - 1) + L" 次重试机会");
@@ -1670,7 +1662,7 @@ bool SweepRemaining(const LatestActDesc& desc, LatestActState& state) {
     return false;
 }
 
-// 走一局：start_game -> 校验种子 -> （可选过程包）-> end_game 提交目标分
+// 走一局：start_game -> 按 AS3 重建过程包 -> 活动自己的结束操作并等待结算
 bool TryPlayOnce(const LatestActDesc& desc, LatestActState& state) {
     if (!desc.playable) {
         return false;
@@ -1679,6 +1671,8 @@ bool TryPlayOnce(const LatestActDesc& desc, LatestActState& state) {
     state.lastStartResult = -1;
     state.lastEndResult = -1;
     state.endSettled = false;
+    state.endPayloadReady = false;
+    state.endRewardEvidence = false;
 
     auto attemptStart = [&]() -> bool {
         state.checkCode = 0;
@@ -1687,7 +1681,7 @@ bool TryPlayOnce(const LatestActDesc& desc, LatestActState& state) {
         state.qiaoAwardReady = false;
         state.qiaoScore = 0;
         state.qiaoRandomCode = 0;
-        state.startHp = 0;
+        state.fruitRandomCode = 0;
         state.pumpkinBonusReady = false;
         state.pumpkinBonus.fill(0);
         state.pumpkinMedal = 0;
@@ -1699,24 +1693,32 @@ bool TryPlayOnce(const LatestActDesc& desc, LatestActState& state) {
                 return false;
             }
         }
-        // 721 的成功条件是 result == 0 且 ActStartInfoDto 已完整读完；
-        // checkCode 允许为 0，不能把它当成开局失败。
-        if (desc.id == LatestAct::ACT_STAR_PRINCESS) {
+        // 705/762 的成功条件是 result + 各自 DTO 已完整读完；其他活动还必须
+        // 拿到 AS3 实际用于结算的 checkCode（782 另有 randomCode）。
+        if (desc.id == LatestAct::ACT_ICE) {
             return state.lastStartResult.load() == 0 && state.startPayloadReady.load();
         }
-        // 其他活动仍要求服务端下发非零校验种子。
+        if (desc.id == LatestAct::ACT_FRUIT) {
+            return state.lastStartResult.load() == 0 && state.startPayloadReady.load() &&
+                   state.fruitRandomCode.load() != 0 && state.checkCode.load() != 0;
+        }
+        if (desc.id == LatestAct::ACT_APPLE || desc.id == LatestAct::ACT_KING_BACK) {
+            return state.lastStartResult.load() == 0 && state.startPayloadReady.load() &&
+                   state.checkCode.load() != 0;
+        }
+        // 808/882/883 使用各自已有的校验/棋盘字段。
         return state.checkCode.load() != 0;
     };
 
     bool started = attemptStart();
 
-    // 721 ActModel.decodeBeginGame:127-147：1 = 次数不足，2 = 冷却，
-    // 3 才是「游戏中」；不使用该活动未被调用的旧错误码枚举。
-    // 只有明确存在残留对局时才清局，其他活动保留原来的恢复策略。
+    // 只有明确存在残留对局时才清局，其他拒绝结果不重复发包。
     const int startResult = state.lastStartResult.load();
-    const bool hasStaleSession = (desc.id == LatestAct::ACT_STAR_PRINCESS)
-                                     ? startResult == 3
-                                     : startResult > 0;
+    const bool hasStaleSession =
+        (desc.id == LatestAct::ACT_APPLE) ? startResult == 10 :
+        (desc.id == LatestAct::ACT_FRUIT) ? startResult == 3 :
+        (desc.id == LatestAct::ACT_KING_BACK) ? startResult == 10 :
+        (desc.id != LatestAct::ACT_ICE && startResult > 0);
     if (!started && hasStaleSession) {
         Notify(desc.id, L"开局被拒绝（" + StartFailureText(desc, state.lastStartResult.load()) +
                             L"），先关闭上一局残留会话...");
@@ -1736,9 +1738,14 @@ bool TryPlayOnce(const LatestActDesc& desc, LatestActState& state) {
 
     bool endSettled = false;
     {
+        if (desc.id == LatestAct::ACT_ICE) {
+            // AS3 sends the daily-task report before game_over; it has no response
+            // consumed by this activity, so keep it outside the activity wait.
+            ReportDailyTask();
+        }
         PendingOpGuard guard(state, PendingOp::EndGame);
         const bool sent =
-            SendLatestPacket(desc.id, "end_game",
+            SendLatestPacket(desc.id, desc.endOp,
                              BuildEndGameBody(desc, state.checkCode.load(), &state));
         if (sent && WaitForResponse(state, kActionTimeoutMs + kWaitMarginMs)) {
             endSettled = true;
@@ -1748,7 +1755,7 @@ bool TryPlayOnce(const LatestActDesc& desc, LatestActState& state) {
         return false;
     }
 
-    // 回包到了不等于服务端认了这一局：880/882 用 result == 3 表示校验失败，
+    // 回包到了不等于服务端认了这一局：882 用 result == 3 表示校验失败，
     // 那种情况下只扣次数不发奖。
     if (!state.endSettled.load()) {
         Notify(desc.id, L"结算被拒绝（result=" +
@@ -1756,10 +1763,6 @@ bool TryPlayOnce(const LatestActDesc& desc, LatestActState& state) {
         return false;
     }
 
-    // 与 AS3 一致：结算后会顺带上报每日任务 4039001。
-    if (desc.reportsDailyTask) {
-        ReportDailyTask();
-    }
     return true;
 }
 
@@ -1819,7 +1822,7 @@ bool RefreshOneActivity(const LatestActDesc& desc, LatestActState& state) {
 
 // 等冷却归零。
 //
-// 打完一局后服务端会给一个很短的冷却（实测 880 的 open_ui 在结算后回 restCdTime=1），
+// 打完一局后服务端会给一个很短的冷却（实测结算后的 open_ui 可能回 restCdTime=1），
 // 此时立刻发 sweep 会被回 11（冷却中）。旧周活动是在活动入口处就判 `restTime > 0`
 // 直接放弃（ad5143f^:src/hook/activity_minigames.cpp:219），因为它是「一次活动一次」；
 // 这里要连打连扫，就必须把冷却等干净，否则「扫荡完剩余次数」这一步永远做不到。
@@ -2204,22 +2207,49 @@ void RunOneActivityUntilDone(const LatestActDesc& desc) {
         ProbeSweepReady(desc, state);
         const int before = state.playCount.load();
         const bool swept = SweepRemaining(desc, state);
-        const bool refreshed = RefreshOneActivity(desc, state);
+        bool refreshed = RefreshOneActivity(desc, state);
+        const bool reconcileSweep = desc.id == LatestAct::ACT_QIAO ||
+                                    desc.id == LatestAct::ACT_ICE;
+        if (reconcileSweep &&
+            (!refreshed || !CountDecreased(before, state.playCount.load()))) {
+            refreshed = RecheckActivityCount(desc, state, before);
+        }
+        if (reconcileSweep && !refreshed) {
+            Notify(activityId, L"扫荡状态回查失败，停止活动以避免重复执行");
+            return;
+        }
         const int after = refreshed ? state.playCount.load() : -1;
-        if (swept && after >= 0 && after < before) {
-            Notify(activityId, L"扫荡完成，剩余 " + std::to_wstring(after) + L" 次");
+        if (CountDecreased(before, after)) {
+            const int result = state.lastSweepResult.load();
+            const bool qiaoSweepResultCanBeApplied = result == 0 || result == -1;
+            if (desc.id == LatestAct::ACT_QIAO && !qiaoSweepResultCanBeApplied) {
+                Notify(activityId, L"扫荡次数已下降，但 result=" + std::to_wstring(result) +
+                                       L" 未确认，停止以避免重复执行");
+                return;
+            }
+            if (desc.id == LatestAct::ACT_QIAO && result != 0 &&
+                state.sweepPayloadReady.load() && state.sweepRewardEvidence.load()) {
+                Notify(activityId, L"扫荡回包 result=" + std::to_wstring(result) +
+                                       L"，完整 DTO、奖励字段和次数回查确认已落账，剩余 " +
+                                       std::to_wstring(after) + L" 次");
+            } else if (desc.id == LatestAct::ACT_QIAO && result != 0) {
+                Notify(activityId, L"扫荡回包 result=" + std::to_wstring(result) +
+                                       L"，活动状态回查确认次数已下降（奖励可能因库存上限未显示），剩余 " +
+                                       std::to_wstring(after) + L" 次");
+            } else {
+                Notify(activityId, L"扫荡完成，剩余 " + std::to_wstring(after) + L" 次");
+            }
             return;
         }
         if (swept) {
-            // 回包说成功，但次数没动——服务端实际没扣，不能报「已完成」。
-            Notify(activityId, L"扫荡未生效（剩余仍为 " +
+            // 回包字段已完整，但权威次数没有下降；不能把回包码或奖励预览当成成功，
+            // 退回完整打一局，避免重复扫荡或错误停止。
+            Notify(activityId, L"扫荡回包已收到但次数未确认下降（剩余仍为 " +
                                    (after >= 0 ? std::to_wstring(after) : std::wstring(L"?")) +
                                    L" 次），改为完整打一局");
         } else {
-            // 与旧周活动统一标准同一条退路：扫荡失败就改成直接完成
-            // （ad5143f^:src/hook/activity_minigames.cpp 里 Act685ThreadProc 的
-            //  「扫荡失败，改为直接完成」分支）。直接 return 会把当天次数全废掉。
-            Notify(activityId, L"扫荡被拒绝（result=" +
+            // 与旧周活动统一标准同一条退路：扫荡失败就改为直接完成。
+            Notify(activityId, L"扫荡未确认（result=" +
                                    std::to_wstring(state.lastSweepResult.load()) + L"），改为完整打一局");
         }
         if (after == 0) {
@@ -2252,10 +2282,7 @@ void RunOneActivityUntilDone(const LatestActDesc& desc) {
             Notify(activityId, L"次数已用完");
             return;
         }
-        if (desc.id == LatestAct::ACT_STAR_PRINCESS) {
-            Notify(activityId, L"今天还没有成功打完过一局（maxScore=" +
-                                   std::to_wstring(state.bestScore.load()) + L"），完整打一局...");
-        } else if (desc.passScore > 0) {
+        if (desc.passScore > 0) {
             Notify(activityId, L"成绩未达上限最高分（" + std::to_wstring(state.bestScore.load()) + L"/" +
                                    std::to_wstring(desc.passScore) + L"），完整打一局...");
         } else {
@@ -2267,22 +2294,29 @@ void RunOneActivityUntilDone(const LatestActDesc& desc) {
                 Notify(activityId, L"今天还没有成功打完过一局（bestScore=0），完整打一局...");
             }
         }
-        if (!TryPlayOnce(desc, state)) {
+        const int beforePlay = state.playCount.load();
+        bool played = TryPlayOnce(desc, state);
+        bool settledByState = false;
+        if (!played && desc.id == LatestAct::ACT_ICE &&
+            state.endPayloadReady.load() && state.endRewardEvidence.load() &&
+            state.lastEndResult.load() == 4) {
+            // game_over 的 AS3 没有 result 白名单；完整 DTO 只能先记为未知，
+            // 再用 game_info 的权威次数下降确认 result=4 这类回包确实落账。
+            if (RecheckActivityCount(desc, state, beforePlay) &&
+                CountDecreased(beforePlay, state.playCount.load())) {
+                played = true;
+                settledByState = true;
+            }
+        }
+        if (!played) {
             // 开局被拒 / 结算被拒 / 回包没来 是三件完全不同的事，分开说。
             const int startResult = state.lastStartResult.load();
             const int endResult = state.lastEndResult.load();
             std::wstring reason;
-            if (desc.id == LatestAct::ACT_STAR_PRINCESS && state.playProcessFailValue.load() >= 0) {
-                reason = L"过程包发送失败（game_event 累计值=" +
-                         std::to_wstring(state.playProcessFailValue.load()) +
-                         L"，WSA=" + std::to_wstring(state.playProcessSendError.load()) + L"）";
-            } else if (desc.id == LatestAct::ACT_STAR_PRINCESS &&
-                       state.playProcessFailValue.load() == -2) {
-                reason = L"过程包被停止";
-            } else if (startResult > 0) {
+            if (startResult > 0) {
                 reason = L"开局被拒绝（" + StartFailureText(desc, startResult) + L"）";
             } else if (endResult >= 0) {
-                reason = L"结算被拒绝（result=" + std::to_wstring(endResult) + L"）";
+                reason = L"结算未确认（result=" + std::to_wstring(endResult) + L"）";
             } else {
                 reason = L"没等到服务端回包（start=" + std::to_wstring(startResult) +
                          L"，end=" + std::to_wstring(endResult) + L"）";
@@ -2291,32 +2325,39 @@ void RunOneActivityUntilDone(const LatestActDesc& desc) {
             RefreshOneActivity(desc, state);
             return;
         }
-        // 721：服务端自己算出来的成绩才是这一局的得分（奖励按它发档），
-        // 顺手报出来——客户端报 400 星、服务端认 30 星的话，一眼就能看见。
-        if (desc.id == LatestAct::ACT_STAR_PRINCESS && state.endStarCount.load() >= 0) {
-            std::wstring done = L"已完整打完一局并成功结算（服务端认定 " +
-                                std::to_wstring(state.endStarCount.load()) + L"/" +
-                                std::to_wstring(desc.targetScore) + L" 星";
-            if (state.endCoin.load() >= 0) {
-                done += L"，铜钱 +" + std::to_wstring(state.endCoin.load());
-            }
-            if (state.endLilian.load() >= 0) {
-                done += L"，历练 +" + std::to_wstring(state.endLilian.load());
-            }
-            if (state.endStarCount.load() < desc.targetScore) {
-                done += L"；未满额，奖励按这一档发";
-            }
-            Notify(activityId, done + L"）");
-        } else {
-            Notify(activityId, L"已完整打完一局并成功结算");
-        }
 
-        // 打完立刻重查：既刷新前端，也确认这一局确实扣了次数。
-        if (!RefreshOneActivity(desc, state)) {
+        // 回包成功或被状态证据补确认后，仍必须回查权威次数；只显示动画/奖励
+        // 不能证明服务端已扣本局次数。
+        const bool needsSettlementProof = desc.id == LatestAct::ACT_QIAO ||
+                                          desc.id == LatestAct::ACT_ICE;
+        bool refreshed = RefreshOneActivity(desc, state);
+        if (needsSettlementProof &&
+            (!refreshed || !CountDecreased(beforePlay, state.playCount.load()))) {
+            refreshed = RecheckActivityCount(desc, state, beforePlay);
+        }
+        if (!refreshed) {
             Notify(activityId, L"次数回查失败，停止该活动");
             return;
         }
-        if (state.playCount.load() <= 0) {
+        const int afterPlay = state.playCount.load();
+        if (needsSettlementProof && !CountDecreased(beforePlay, afterPlay)) {
+            Notify(activityId, L"结算回包已收到，但次数未确认下降，停止该活动");
+            return;
+        }
+        if (settledByState || (desc.id == LatestAct::ACT_ICE &&
+                               state.endPayloadReady.load() &&
+                               state.lastEndResult.load() == 4)) {
+            if (state.endRewardEvidence.load()) {
+                Notify(activityId, L"结算回包 result=" + std::to_wstring(state.lastEndResult.load()) +
+                                       L"，完整 DTO、奖励字段与次数回查确认已落账");
+            } else {
+                Notify(activityId, L"结算回包 result=" + std::to_wstring(state.lastEndResult.load()) +
+                                       L"，完整 DTO 与次数回查确认已落账（奖励可能因库存上限未显示）");
+            }
+        } else {
+            Notify(activityId, L"已完整打完一局并成功结算");
+        }
+        if (afterPlay <= 0) {
             Notify(activityId, L"次数已用完");
             return;
         }
@@ -2325,25 +2366,6 @@ void RunOneActivityUntilDone(const LatestActDesc& desc) {
         if (!WaitForCooldown(desc, state)) {
             Notify(activityId, L"冷却未结束，停止该活动");
             return;
-        }
-
-        // 721 扫荡策略（用户指定）：只有上一局拿到满分（服务端认定的
-        // endStarCount == targetScore=400）才扫荡剩余次数——扫荡奖励按
-        // 最好成绩那一档发，低分局扫掉等于把剩余次数按低档贱卖；不满额
-        // 就继续逐局打。（真客户端 ActEnterView.as:119 的 maxScore>0 只是
-        // 入口开关，不管档次；档次是服务端按最好成绩算的。）
-        if (desc.id == LatestAct::ACT_STAR_PRINCESS) {
-            if (state.bestScore.load() <= 0) {
-                Notify(activityId, L"今天还没有成功打完过一局（maxScore=0），不扫荡，继续打下一局");
-                continue;
-            }
-            if (state.endStarCount.load() < desc.targetScore) {
-                Notify(activityId, L"上一局成绩未满额（" +
-                                       std::to_wstring(state.endStarCount.load()) + L"/" +
-                                       std::to_wstring(desc.targetScore) +
-                                       L"），不扫荡，继续打下一局");
-                continue;
-            }
         }
 
         // 扫荡前按 AS3 顺序发一包 sweep_info 拿奖励预览（不扣次数）。
@@ -2363,33 +2385,69 @@ void RunOneActivityUntilDone(const LatestActDesc& desc) {
         const bool swept = SweepRemaining(desc, state);
 
         // 活动退出时执行最终刷新，确保前端 UI 永远展示最新的权威次数
-        if (!RefreshOneActivity(desc, state)) {
-            if (swept) {
-                Notify(activityId, L"扫荡完成（次数回查失败）");
+        bool sweepRefreshed = RefreshOneActivity(desc, state);
+        const bool reconcileSweep = desc.id == LatestAct::ACT_QIAO ||
+                                    desc.id == LatestAct::ACT_ICE;
+        if (reconcileSweep &&
+            (!sweepRefreshed || !CountDecreased(beforeSweep, state.playCount.load()))) {
+            sweepRefreshed = RecheckActivityCount(desc, state, beforeSweep);
+        }
+        if (!sweepRefreshed) {
+            if (reconcileSweep) {
+                Notify(activityId, L"扫荡状态回查失败，停止活动以避免重复执行");
+            } else if (swept) {
+                Notify(activityId, L"扫荡回包已收到，但次数回查失败，状态未确认");
+            }
+            return;
+        }
+        const int afterSweep = state.playCount.load();
+        if (CountDecreased(beforeSweep, afterSweep)) {
+            const int result = state.lastSweepResult.load();
+            const bool qiaoSweepResultCanBeApplied = result == 0 || result == -1;
+            if (desc.id == LatestAct::ACT_QIAO && !qiaoSweepResultCanBeApplied) {
+                Notify(activityId, L"扫荡次数已下降，但 result=" + std::to_wstring(result) +
+                                       L" 未确认，停止以避免重复执行");
+                return;
+            }
+            if (desc.id == LatestAct::ACT_QIAO && result != 0 &&
+                state.sweepPayloadReady.load() && state.sweepRewardEvidence.load()) {
+                Notify(activityId, L"扫荡回包 result=" + std::to_wstring(result) +
+                                       L"，完整 DTO、奖励字段和状态回查确认已落账，剩余 " +
+                                       std::to_wstring(afterSweep) + L" 次");
+            } else if (desc.id == LatestAct::ACT_QIAO && result != 0) {
+                Notify(activityId, L"扫荡回包 result=" + std::to_wstring(result) +
+                                       L"，活动状态回查确认次数已下降（奖励可能因库存上限未显示），剩余 " +
+                                       std::to_wstring(afterSweep) + L" 次");
+            } else {
+                Notify(activityId, L"扫荡完成，剩余 " + std::to_wstring(afterSweep) + L" 次");
             }
             return;
         }
         if (swept) {
-            const int after = state.playCount.load();
-            if (after >= beforeSweep) {
-                Notify(activityId, L"扫荡未生效（剩余仍为 " + std::to_wstring(after) + L" 次）");
-            } else {
-                Notify(activityId, L"扫荡完成，剩余 " + std::to_wstring(after) + L" 次");
-            }
+            // 完整回包或奖励字段本身不能替代权威次数；没有下降就回退到完整对局。
+            Notify(activityId, L"扫荡回包已收到但次数未确认下降（剩余仍为 " +
+                                   std::to_wstring(afterSweep) +
+                                   L" 次），继续完整打一局");
+        } else {
+            // 扫荡没有被明确确认；未知 result 也不重发同一批次数。
+            Notify(activityId, L"扫荡未确认（result=" +
+                                   std::to_wstring(state.lastSweepResult.load()) +
+                                   L"），继续完整打一局");
+        }
+        if (afterSweep == 0) {
+            Notify(activityId, L"次数已用完");
             return;
         }
         // 扫荡没成（冷却没清干净 / 服务端拒扫），剩下的次数只能继续用打的方式消耗，
         // 直接 return 会把当天剩余次数全部浪费。
         const int sweepResult = state.lastSweepResult.load();
         // 「次数不足」不该再打一局：start_game 一样会被拒，白等两个超时。
-        // 721/882/808 用 2（Act721ErrorCode / Act882ErrorCode / Act808ErrorCode
-        // 的 errorCodeSweep），730 一族（含 880）用 12。
-        const bool errSetB = (desc.id == LatestAct::ACT_STAR_PRINCESS ||
-                              desc.id == LatestAct::ACT_PUMPKINS_PK ||
+        // 882/808 用 2 表示次数不足，其他当前活动用 12。
+        const bool errSetB = (desc.id == LatestAct::ACT_PUMPKINS_PK ||
                               desc.id == LatestAct::ACT_QIAO);
         const int noCountCode = errSetB ? 2 : 12;
-        if (sweepResult == noCountCode) {
-            Notify(activityId, L"扫荡被回「次数不足」，今日已无剩余次数");
+        if (sweepResult == noCountCode && afterSweep == 0) {
+            Notify(activityId, L"扫荡被回「次数不足」，且回查确认今日已无剩余次数");
             return;
         }
         Notify(activityId, L"扫荡被拒绝（result=" + std::to_wstring(sweepResult) +
@@ -2406,6 +2464,19 @@ void RunOneActivityUntilDone(const LatestActDesc& desc) {
 
 bool IsLatestActivity(uint32_t activityId) {
     return FindDesc(activityId) != nullptr;
+}
+
+void GetLatestActivityIds(std::vector<uint32_t>& activityIds) {
+    activityIds.clear();
+    activityIds.reserve(static_cast<std::size_t>(kActivityNum));
+    for (const LatestActDesc& desc : kActivities) {
+        activityIds.push_back(desc.id);
+    }
+}
+
+const wchar_t* GetLatestActivityName(uint32_t activityId) {
+    const LatestActDesc* desc = FindDesc(activityId);
+    return desc ? desc->name : L"最新活动";
 }
 
 const char* GetLatestActivityOpenUIOperation(uint32_t activityId) {
@@ -2489,7 +2560,13 @@ PendingOp PendingOpOf(const LatestActDesc& desc, const std::string& operation) {
     if (operation == "sweep") {
         return PendingOp::Sweep;
     }
-    if (operation == "end_game") {
+    if (desc.id == LatestAct::ACT_ICE && operation == "challenge_refresh") {
+        return PendingOp::IceRefresh;
+    }
+    if (desc.id == LatestAct::ACT_ICE && operation == "challenge_hit") {
+        return PendingOp::IceHit;
+    }
+    if (operation == desc.endOp || operation == "end_game") {
         return PendingOp::EndGame;
     }
     if (desc.id == LatestAct::ACT_ADVENTURE && operation == "play_game") {
@@ -2498,12 +2575,16 @@ PendingOp PendingOpOf(const LatestActDesc& desc, const std::string& operation) {
     return PendingOp::None;
 }
 
-const wchar_t* PendingOpName(PendingOp op) {
+const wchar_t* PendingOpName(const LatestActDesc& desc, PendingOp op) {
     switch (op) {
-        case PendingOp::OpenUi: return L"game_info";
+        case PendingOp::OpenUi:
+            return desc.openUiOp != nullptr && desc.openUiOp[0] == 'g' ? L"game_info" : L"open_ui";
         case PendingOp::StartGame: return L"start_game";
         case PendingOp::PlayGame: return L"play_game";
-        case PendingOp::EndGame: return L"end_game";
+        case PendingOp::EndGame:
+            return desc.endOp != nullptr ? (desc.endOp[0] == 'g' ? L"game_over" : L"end_game") : L"end_game";
+        case PendingOp::IceRefresh: return L"challenge_refresh";
+        case PendingOp::IceHit: return L"challenge_hit";
         case PendingOp::SweepInfo: return L"sweep_info";
         case PendingOp::Sweep: return L"sweep";
         case PendingOp::None: return L"无";
@@ -2626,13 +2707,13 @@ void ProcessLatestActivityResponse(const GamePacket& packet) {
             // 协议没有序号，无法安全地推断局面；保留操作与阶段供排查。
             if (owner == 1 && !state->advInterference.exchange(true)) {
                 const wchar_t* received = operation == "buy_game_cnt"
-                    ? L"buy_game_cnt" : PendingOpName(op);
+                    ? L"buy_game_cnt" : PendingOpName(*desc, op);
                 const bool waiting = state->waitingResponse.load();
                 ByteReader reader(packet.body, offset);
                 const int result = reader.I32();
                 const std::wstring resultText = reader.ok() ? std::to_wstring(result) : L"不完整";
                 Notify(desc->id, L"收到未匹配回包（操作=" + std::wstring(received) +
-                       L"，等待=" + PendingOpName(pending) +
+                       L"，等待=" + PendingOpName(*desc, pending) +
                        L"，等待中=" + (waiting ? L"是" : L"否") +
                        L"，首字段=" + resultText + L"），请检查游戏状态");
                 g_adventureResponse.notify_all();
@@ -2646,10 +2727,6 @@ void ProcessLatestActivityResponse(const GamePacket& packet) {
 
     // 不在本模块解析范围内的过程包不参与等待。
     if (op == PendingOp::None) {
-        // 721 的 game_event 回音不解析、只计数：RunPlayProcess 用它做事件间节拍。
-        if (operation == "game_event") {
-            state->playEventAcks.fetch_add(1, std::memory_order_relaxed);
-        }
         return;
     }
 
@@ -2677,6 +2754,11 @@ void ProcessLatestActivityResponse(const GamePacket& packet) {
         case PendingOp::PlayGame:
             // 883 的走子回包只更新棋盘，不碰次数：次数由 end_game 结算后回查。
             ParsePlayGame(*state, packet, offset);
+            break;
+        case PendingOp::IceRefresh:
+        case PendingOp::IceHit:
+            ParseIceProcess(*state, packet, offset, op);
+            if (state->lastIceProcessResult.load() < 0) return;
             break;
         case PendingOp::SweepInfo:
             ParseSweepInfo(*desc, *state, packet, offset);
@@ -2714,14 +2796,19 @@ BOOL StartOneKeyLatestActivitiesPacket(const std::vector<uint32_t>& activityIds)
     std::vector<const LatestActDesc*> targets;
     for (uint32_t activityId : activityIds) {
         const LatestActDesc* desc = FindDesc(activityId);
-        if (desc && !desc->playable) {
+        if (!desc) {
+            // 旧 UI/旧进程可能仍发送历史 ID；拒绝整批并明确提示版本错配，
+            // 避免静默跳过后让用户误以为当前活动已执行。
+            UIBridge::Instance().UpdateHelperText(
+                L"最新活动：收到不支持的活动 ID，请重启程序加载当前活动列表");
+            return FALSE;
+        }
+        if (!desc->playable) {
             UIBridge::Instance().UpdateHelperText(
                 std::wstring(desc->name) + L"：暂不支持自动执行，请手动完成");
             return FALSE;
         }
-        if (desc) {
-            targets.push_back(desc);
-        }
+        targets.push_back(desc);
     }
     if (targets.empty()) {
         return FALSE;

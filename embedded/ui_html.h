@@ -3096,48 +3096,48 @@ R"HTML(="huangcheng-weiji-groups" class="hw-groups"></div>
                         <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 auto;">
      )HTML" \
 R"HTML(                       <div style="font-size: 11px; font-weight: 600; color: var(--color-text-primary);">活动选择</div>
-                            <div id="act-latest-hint" style="font-size: 9px; color: var(--color-text-tertiary);">勾选要执行的活动，点击“一键执行”；风焰神殿逐局执行</div>
+                            <div id="act-latest-hint" style="font-size: 9px; color: var(--color-text-tertiary);">勾选要执行的活动，点击“一键执行”</div>
                         </div>
 
                         
                         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 2px 6px; flex: 1 1 auto; min-height: 0; align-content: start; overflow-y: auto;">
-                            <label class="act-item" id="act-row-721">
-                                <input type="checkbox" id="act-check-721" class="act-pick">
-                                <span class="act-item-name">采菊东篱下</span>
-                                <span class="act-item-count" id="act-count-721">--</span>
+                            <label class="act-item" id="act-row-705">
+                                <input type="checkbox" id="act-check-705" class="act-pick">
+                                <span class="act-item-name">躲躲乐无边</span>
+                                <span class="act-item-count" id="act-count-705">--</span>
                             </label>
-                            <label class="act-item" id="act-row-877">
-                                <input type="chec)HTML" \
-R"HTML(kbox" id="act-check-877" class="act-pick">
-                                <span class="act-item-name">寻找七色茱萸</span>
-                                <span class="act-item-count" id="act-count-877">--</span>
+                            <label class="act-item" id="act-row-782">
+                                <input type="checkbox" id=)HTML" \
+R"HTML("act-check-782" class="act-pick">
+                                <span class="act-item-name">摘取果实</span>
+                                <span class="act-item-count" id="act-count-782">--</span>
                             </label>
-                            <label class="act-item" id="act-row-730">
-                                <input type="checkbox" id="act-check-730" class="act-pick">
-                                <span class="act-item-name">智斗恶灵</span>
-                                <span class="act-item-count" id="act-count-730">--</span>
-                            </label>
-                            <label class="act-item" id="act-row-880">
-                                <input type="checkbox" id="act-check-880" class="act-pick">
-                                <span class="act-item-name">夺宝行动</span>
-                                <span class="act-item-count" id="act-count-880">--</span>
-                            </label>
-                            <label)HTML" \
-R"HTML( class="act-item" id="act-row-882">
-                                <input type="checkbox" id="act-check-882" class="act-pick">
-                                <span class="act-item-name">南瓜VS南瓜王</span>
-                                <span class="act-item-count" id="act-count-882">--</span>
+                            <label class="act-item" id="act-row-885">
+                                <input type="checkbox" id="act-check-885" class="act-pick">
+                                <span class="act-item-name">王者再临</span>
+                                <span class="act-item-count" id="act-count-885">--</span>
                             </label>
                             <label class="act-item" id="act-row-808">
                                 <input type="checkbox" id="act-check-808" class="act-pick">
                                 <span class="act-item-name">欢乐跷跷板</span>
                                 <span class="act-item-count" id="act-count-808">--</span>
                             </label>
+                            <label class="ac)HTML" \
+R"HTML(t-item" id="act-row-882">
+                                <input type="checkbox" id="act-check-882" class="act-pick">
+                                <span class="act-item-name">南瓜VS南瓜王</span>
+                                <span class="act-item-count" id="act-count-882">--</span>
+                            </label>
                             <label class="act-item" id="act-row-883">
                                 <input type="checkbox" id="act-check-883" class="act-pick">
                                 <span class="act-item-name">风焰神殿大冒险</span>
-                                <span class="act-item-count" id="act-co)HTML" \
-R"HTML(unt-883">--</span>
+                                <span class="act-item-count" id="act-count-883">--</span>
+                            </label>
+                            <label class="act-item" id="act-row-762">
+                                <input type="checkbox" id="act-check-762" class="act-pick">
+                                <span class="act-item-name">冰冻挑战</span>
+                                <span class="act-item-count" id="act-count-762">--)HTML" \
+R"HTML(</span>
                             </label>
                         </div>
 
@@ -3147,8 +3147,8 @@ R"HTML(unt-883">--</span>
                             <button onclick="selectAllActivities(false)" class="btn btn-secondary" style="font-size: 10px; padding: 3px 10px;">全不选</button>
                             <button onclick="refreshActivityCounts()" class="btn btn-secondary" style="font-size: 10px; padding: 3px 10px;">刷新次数</button>
                             <button onclick="stopSelectedActivities()" class="btn btn-secondary" style="font-size: 10px; padding: 3px 10px;">停止</button>
-                            <button onclick="runSelectedActivities()" class="btn btn-primary" style="font-size: 10.5px; padding: 3px 14px; margin-left: a)HTML" \
-R"HTML(uto;">一键执行所选</button>
+                            <button onclick="runSelectedActivities()" class="btn btn-primary" style="font-size: 10.5px; padding: 3px 14px; margin-left: auto;">一键执行所)HTML" \
+R"HTML(选</button>
                         </div>
                     </div>
                 </div>
@@ -3164,8 +3164,8 @@ R"HTML(uto;">一键执行所选</button>
                             <label style="display: flex; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
                                 <input type="checkbox" id="collect-0" checked style="width: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
                                 <span>上清宝玉</span>
-                  )HTML" \
-R"HTML(          </label>
+                            <)HTML" \
+R"HTML(/label>
                             <label style="display: flex; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
                                 <input type="checkbox" id="collect-1" checked style="width: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
                                 <span>天地灵气</span>
@@ -3175,8 +3175,8 @@ R"HTML(          </label>
                                 <span>火云岩</span>
                             </label>
                             <label style="display: flex; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
-                                <input type="checkbox" id="collect)HTML" \
-R"HTML(-3" checked style="width: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
+                                <input type="checkbox" id="collect-3" checked)HTML" \
+R"HTML( style="width: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
                                 <span>千年红木</span>
                             </label>
                             <label style="display: flex; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
@@ -3188,9 +3188,9 @@ R"HTML(-3" checked style="width: 12px; height: 12px; border: 1px solid #CCCCCC; 
                                 <span>精蓝石</span>
                             </label>
                             
-                   )HTML" \
-R"HTML(         
-                            <label style="display: flex; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
+                            
+ )HTML" \
+R"HTML(                           <label style="display: flex; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
                                 <input type="checkbox" id="collect-6" checked style="width: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
                                 <span>松绿石</span>
                             </label>
@@ -3199,8 +3199,8 @@ R"HTML(
                                 <span>冰霜岩</span>
                             </label>
                             <label style="display: flex; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
-                                <input type="checkbox" id="collect-8" checke)HTML" \
-R"HTML(d style="width: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
+                                <input type="checkbox" id="collect-8" checked style="wi)HTML" \
+R"HTML(dth: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
                                 <span>幻影石</span>
                             </label>
                             <label style="display: flex; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
@@ -3211,8 +3211,8 @@ R"HTML(d style="width: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: po
                                 <input type="checkbox" id="collect-10" checked style="width: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
                                 <span>天罡石</span>
                             </label>
-                            <label style="display: flex; al)HTML" \
-R"HTML(ign-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
+                            <label style="display: flex; align-items: )HTML" \
+R"HTML(center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
                                 <input type="checkbox" id="collect-11" checked style="width: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
                                 <span>茅山玉</span>
                             </label>
@@ -3223,8 +3223,8 @@ R"HTML(ign-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #
                                 <span>神明果</span>
                             </label>
                             <label style="display: flex; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
-                                <input type="checkbox" id="collect-13" checked style=)HTML" \
-R"HTML("width: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
+                                <input type="checkbox" id="collect-13" checked style="width: 12p)HTML" \
+R"HTML(x; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
                                 <span>朱砂石</span>
                             </label>
                             <label style="display: flex; align-items: center; gap: 3px; cursor: pointer; font-size: 10.5px; color: #333333;">
@@ -3237,13 +3237,13 @@ R"HTML("width: 12px; height: 12px; border: 1px solid #CCCCCC; cursor: pointer;">
                             </label>
                         </div>
                         
-                  )HTML" \
-R"HTML(      
-                        <div style="display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; flex: 0 0 auto;">
+                        
+    )HTML" \
+R"HTML(                    <div style="display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; flex: 0 0 auto;">
                             <button onclick="selectAllCollect(true)" style="background: #FFFFFF; color: #333333; border: 1px solid #CCCCCC; border-radius: 3px; padding: 3px 10px; font-size: 10px; font-weight: 500; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.background='#F5F5F5'" onmouseout="this.style.background='#FFFFFF'">全选</button>
                             <button onclick="selectAllCollect(false)" style="background: #FFFFFF; color: #333333; border: 1px solid #CCCCCC; border-radius: 3px; padding: 3px 10px; font-size: 10px; font-weight: 500; cursor: pointer; transition: all 0.2s;" onmouseover="this.style.background='#F5F5F5'" onmouseout="this.style.background='#FFFFFF'">全不选</button>
-                            <button onclick="startOneKeyCollect()" style="background: var(--color-primary); color: #FFFFFF; border: none; border-radius: 3)HTML" \
-R"HTML(px; padding: 3px 12px; font-size: 10.5px; font-weight: 600; cursor: pointer; transition: background 0.2s;" onmouseover="this.style.background='var(--color-primary-hover)'" onmouseout="this.style.background='var(--color-primary)'" onmousedown="this.style.background='var(--color-primary-pressed)'" onmouseup="this.style.background='var(--color-primary-hover)'">一键采集</button>
+                            <button onclick="startOneKeyCollect()" style="background: var(--color-primary); color: #FFFFFF; border: none; border-radius: 3px; padding)HTML" \
+R"HTML(: 3px 12px; font-size: 10.5px; font-weight: 600; cursor: pointer; transition: background 0.2s;" onmouseover="this.style.background='var(--color-primary-hover)'" onmouseout="this.style.background='var(--color-primary)'" onmousedown="this.style.background='var(--color-primary-pressed)'" onmouseup="this.style.background='var(--color-primary-hover)'">一键采集</button>
                         </div>
                     </div>
                 </div>
@@ -3252,8 +3252,8 @@ R"HTML(px; padding: 3px 12px; font-size: 10.5px; font-weight: 600; cursor: point
                     
                     <div style="display: flex; flex-direction: column; gap: 8px; padding: 8px;">
                         <div class="panel-animate" style="background: var(--color-background); border: 1px solid var(--color-border); border-radius: 4px; padding: 10px; box-shadow: var(--shadow-sm); width: 100%; max-width: 340px; min-width: 280px;">
-                            <div style="font-size: 11.5px; font-weight: 600; color: var(--color-text-primary); margi)HTML" \
-R"HTML(n-bottom: 8px;">boss对战</div>
+                            <div style="font-size: 11.5px; font-weight: 600; color: var(--color-text-primary); margin-bottom: 8)HTML" \
+R"HTML(px;">boss对战</div>
                             
                             
                             <div style="display: flex; gap: 6px; align-items: center; min-width: 0;">
@@ -3263,8 +3263,8 @@ R"HTML(n-bottom: 8px;">boss对战</div>
                                         style="width: 72px; padding: 5px 8px; font-size: 10.5px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); outline: none; transition: all var(--duration-normal) var(--easing-standard); background: var(--color-background); color: var(--color-text-primary);"
                                         oninput="filterBossSelect()">
                                     <select id="boss-select"
-                                        style="flex: 1; min-width: 0; padding: 5px 10px; font-size: 10.5px; border: 1px solid var(--colo)HTML" \
-R"HTML(r-border); border-radius: var(--radius-sm); outline: none; transition: all var(--duration-normal) var(--easing-standard); background: var(--color-background); color: var(--color-text-primary); cursor: pointer;"
+                                        style="flex: 1; min-width: 0; padding: 5px 10px; font-size: 10.5px; border: 1px solid var(--color-border); )HTML" \
+R"HTML(border-radius: var(--radius-sm); outline: none; transition: all var(--duration-normal) var(--easing-standard); background: var(--color-background); color: var(--color-text-primary); cursor: pointer;"
                                         onchange="selectBoss(this.value)">
                                         <option value="0">-- 请选择BOSS --</option>
                                         
@@ -3274,9 +3274,9 @@ R"HTML(r-border); border-radius: var(--radius-sm); outline: none; transition: al
                                 
                                 <button id="enter-boss-battle-btn" onclick="enterBossBattle()" 
                                     style="flex: 0 0 auto; padding: 4px 10px; font-size: 10px; background: var(--color-primary); color: white; border: none; border-radius: 2px; cursor: pointer; transition: all 0.2s linear; white-space: nowrap;"
-                                    onmouseover="this.style.background='var(--color-primary-hover)'")HTML" \
-R"HTML( 
-                                    onmouseout="this.style.background='var(--color-primary)'">
+                                    onmouseover="this.style.background='var(--color-primary-hover)'" 
+         )HTML" \
+R"HTML(                           onmouseout="this.style.background='var(--color-primary)'">
                                     进入战斗
                                 </button>
                             </div>
@@ -3294,9 +3294,9 @@ R"HTML(
                         
                         <div class="fx-panel" style="flex: 1.15;">
                             <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex: 0 0 auto;">
-                                <div style="display: flex; align-items: center; gap: 5px; min-width:)HTML" \
-R"HTML( 0;">
-                                    <span class="fx-panel-title">灵玉列表</span>
+                                <div style="display: flex; align-items: center; gap: 5px; min-width: 0;">
+     )HTML" \
+R"HTML(                               <span class="fx-panel-title">灵玉列表</span>
                                     <div id="lingyu-count" class="badge badge-success" style="padding: 0 6px; font-size: 10px;">0</div>
                                 </div>
                                 
@@ -3307,8 +3307,8 @@ R"HTML( 0;">
                                         <option value="攻击">攻击</option>
                                         <option value="防御">防御</option>
                                         <option value="法术">法术</option>
-        )HTML" \
-R"HTML(                                <option value="抗性">抗性</option>
+                   )HTML" \
+R"HTML(                     <option value="抗性">抗性</option>
                                         <option value="速度">速度</option>
                                         <option value="威力">威力</option>
                                     </select>
@@ -3318,8 +3318,8 @@ R"HTML(                                <option value="抗性">抗性</option>
                             </div>
 
                             
-                            <div style="flex: 1 1 auto; min-height: 0; border: 1px solid var(--color-border); border-radius: 3px; overflow: hidden; background: var(--)HTML" \
-R"HTML(color-background); display: flex; flex-direction: column;">
+                            <div style="flex: 1 1 auto; min-height: 0; border: 1px solid var(--color-border); border-radius: 3px; overflow: hidden; background: var(--color-backg)HTML" \
+R"HTML(round); display: flex; flex-direction: column;">
                                 <div style="display: grid; grid-template-columns: 55px 40px 65px 1fr; background: var(--color-background-hover); padding: 2px 6px; border-bottom: 1px solid var(--color-border); font-size: 10px; font-weight: 600; color: var(--color-text-primary); flex: 0 0 auto;">
                                     <div style="text-align: center;">名称</div>
                                     <div style="text-align: center;">索引</div>
@@ -3329,9 +3329,9 @@ R"HTML(color-background); display: flex; flex-direction: column;">
                                 <div id="lingyu-list" class="fx-scroll" style="font-size: 10px;">
                                     <div style="text-align: center; padding: 10px; color: var(--color-text-tertiary);">暂无数据</div>
                                 </div>
-                        )HTML" \
-R"HTML(    </div>
-                        </div>
+                            </div>
+)HTML" \
+R"HTML(                        </div>
 
                         
                         <div class="fx-panel" style="flex: 0.85;">
@@ -3342,8 +3342,8 @@ R"HTML(    </div>
                                 <div style="display: grid; grid-template-columns: 45px 1fr; background: var(--color-background-hover); padding: 2px 6px; border-bottom: 1px solid var(--color-border); font-size: 10px; font-weight: 600; color: var(--color-text-primary); flex: 0 0 auto;">
                                     <div style="text-align: center;">#</div>
                                     <div style="text-align: center;">灵玉名称</div>
-                      )HTML" \
-R"HTML(          </div>
+                                <)HTML" \
+R"HTML(/div>
                                 <div id="decompose-list" class="fx-scroll" style="font-size: 10px;">
                                     <div style="text-align: center; padding: 10px; color: var(--color-text-tertiary);">未添加灵玉</div>
                                 </div>
@@ -3356,8 +3356,8 @@ R"HTML(          </div>
                             </div>
 
                             
-                            <div style="font-size: 9.5px; color: var(--color-text-secondary); )HTML" \
-R"HTML(line-height: 1.3; flex: 0 0 auto;">
+                            <div style="font-size: 9.5px; color: var(--color-text-secondary); line-height)HTML" \
+R"HTML(: 1.3; flex: 0 0 auto;">
                                 <span id="decompose-queue-count">已添加: 0 个灵玉</span>
                                 <span style="color: var(--color-text-tertiary);"> · 分解后无法找回</span>
                             </div>
@@ -3377,8 +3377,8 @@ R"HTML(line-height: 1.3; flex: 0 0 auto;">
                         <div style="display: flex; align-items: center; gap: 4px; flex: 0 0 auto;">
                             <label for="dungeon-layer-input" style="font-size: 9.5px; color: var(--color-text-secondary);">目标层数:</label>
                             <input type="number" id="dungeon-layer-input" value="1" min="1" max="9999"
-                 )HTML" \
-R"HTML(               style="width: 50px; font-size: 9.5px; padding: 2px 4px; border: 1px solid var(--color-border); border-radius: 2px;">
+                            )HTML" \
+R"HTML(    style="width: 50px; font-size: 9.5px; padding: 2px 4px; border: 1px solid var(--color-border); border-radius: 2px;">
                             <span style="font-size: 8.5px; color: var(--color-text-tertiary);">层</span>
                         </div>
 
@@ -3394,8 +3394,8 @@ R"HTML(               style="width: 50px; font-size: 9.5px; padding: 2px 4px; bo
                     <div class="fx-panel" style="flex: 1.35;">
                         <span class="fx-panel-title">双台谷刷级</span>
 
-                        <div style="display: flex; al)HTML" \
-R"HTML(ign-items: center; gap: 4px; flex: 0 0 auto;">
+                        <div style="display: flex; align-items: )HTML" \
+R"HTML(center; gap: 4px; flex: 0 0 auto;">
                             <label style="font-size: 9.5px; color: var(--color-text-secondary); min-width: 35px;">主宠:</label>
                             <select id="shuangtai-pet" style="flex: 1; min-width: 0; font-size: 9.5px; padding: 2px; border: 1px solid var(--color-border); border-radius: 2px; height: 18px;" disabled>
                                 <option value="">请先查询</option>
@@ -3405,8 +3405,8 @@ R"HTML(ign-items: center; gap: 4px; flex: 0 0 auto;">
 
                         <div style="display: flex; align-items: center; gap: 4px; flex: 0 0 auto;">
                             <label style="font-size: 9.5px; color: var(--color-text-secondary); min-width: 35px;">技能:</label>
-                            <select id="shuangtai-skill" style="flex: 1; min-width: 0; font-size: 9.5px; padding)HTML" \
-R"HTML(: 2px; border: 1px solid var(--color-border); border-radius: 2px; height: 18px;" disabled>
+                            <select id="shuangtai-skill" style="flex: 1; min-width: 0; font-size: 9.5px; padding: 2px; bord)HTML" \
+R"HTML(er: 1px solid var(--color-border); border-radius: 2px; height: 18px;" disabled>
                                 <option value="">自动选择最高威力</option>
                             </select>
                         </div>
@@ -3421,8 +3421,8 @@ R"HTML(: 2px; border: 1px solid var(--color-border); border-radius: 2px; height:
 
                         <div class="fx-actions">
                             <button id="start-shuangtai" class="btn btn-primary" style="flex: 1; font-size: 9.5px; padding: 3px 6px;" disabled>启动</button>
-                            <button id="stop-shuangtai" class="btn btn-secon)HTML" \
-R"HTML(dary" style="flex: 1; font-size: 9.5px; padding: 3px 6px;" disabled>停止</button>
+                            <button id="stop-shuangtai" class="btn btn-secondary" style)HTML" \
+R"HTML(="flex: 1; font-size: 9.5px; padding: 3px 6px;" disabled>停止</button>
                         </div>
                     </div>
 
@@ -3439,8 +3439,8 @@ R"HTML(dary" style="flex: 1; font-size: 9.5px; padding: 3px 6px;" disabled>停�
                         
                         <div style="display: flex; align-items: center; gap: 6px;">
                             <label for="battlesix-match-count" style="font-size: 10.5px; color: var(--color-text-primary); min-width: 70px;">匹配次数：</label>
-                            <input type="number" id="battlesix-match-count" value="1" min="1" max="999" cl)HTML" \
-R"HTML(ass="input" style="width: 60px; font-size: 10.5px; padding: 3px 5px;">
+                            <input type="number" id="battlesix-match-count" value="1" min="1" max="999" class="input")HTML" \
+R"HTML( style="width: 60px; font-size: 10.5px; padding: 3px 5px;">
                         </div>
 
                         
@@ -3456,9 +3456,9 @@ R"HTML(ass="input" style="width: 60px; font-size: 10.5px; padding: 3px 5px;">
                     
                     <div style="flex: 1;">
                         <div style="font-size: 10.5px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 4px;">功能说明</div>
-                        <div style="font-size: 9.5px; color: var(--color-text-tertiary); line-height: 1.)HTML" \
-R"HTML(5;">
-                            <div>• 自动匹配后进入战斗</div>
+                        <div style="font-size: 9.5px; color: var(--color-text-tertiary); line-height: 1.5;">
+      )HTML" \
+R"HTML(                      <div>• 自动匹配后进入战斗</div>
                             <div>• 自动战斗会自动选择技能</div>
                             <div>• 精灵死亡时自动切换</div>
                             <div>• 战斗结束后自动确认</div>
@@ -3475,8 +3475,8 @@ R"HTML(5;">
                     <div class="spirit-toolbar">
                         <span class="spirit-stat-chip">今日可赠 <span id="spirit-daily-out" style="color: var(--color-primary); font-weight: 600;">-</span></span>
                         <span class="spirit-stat-chip">本周可赠 <span id="spirit-weekly-out" style="color: var(--color-primary); font-weight: 600;">-</span></span>
-                        <div class="spirit-toolbar-selected">已选精魄: <span id="spirit-selected" style="color: var(--col)HTML" \
-R"HTML(or-primary); font-weight: 600;">无</span></div>
+                        <div class="spirit-toolbar-selected">已选精魄: <span id="spirit-selected" style="color: var(--color-primary))HTML" \
+R"HTML(; font-weight: 600;">无</span></div>
                         <div class="spirit-toolbar-send">
                             <label>卡布号:</label>
                             <input type="text" id="spirit-friend-id" placeholder="输入对方卡布号">
@@ -3495,8 +3495,8 @@ R"HTML(or-primary); font-weight: 600;">无</span></div>
                             </div>
                         </div>
 
-)HTML" \
-R"HTML(                        
+           )HTML" \
+R"HTML(             
                         <div class="spirit-record-side">
                             <div class="spirit-record-header">
                                 <div class="spirit-record-title">记录面板</div>
@@ -3512,8 +3512,8 @@ R"HTML(
                             <div id="spirit-record-panel" class="spirit-record-body">
                                 点击上方按钮查看赠送记录或接收记录。
                             </div>
-              )HTML" \
-R"HTML(          </div>
+                        <)HTML" \
+R"HTML(/div>
                     </div>
                 </div>
             </div>
@@ -3529,8 +3529,8 @@ R"HTML(          </div>
                             <h3 style="font-size: 12px; font-weight: 600; color: var(--color-text-primary); margin: 0;">拦截类型</h3>
                         </div>
                         <div style="display: flex; flex-direction: column; gap: 4px;">
-                            <div style="display: flex; al)HTML" \
-R"HTML(ign-items: center; gap: 5px;">
+                            <div style="display: flex; align-items: )HTML" \
+R"HTML(center; gap: 5px;">
                                 <input type="checkbox" id="intercept-send" checked style="width: 12px; height: 12px;">
                                 <label for="intercept-send" style="font-size: 10px; color: var(--color-text-primary); cursor: pointer;">发送包</label>
                             </div>
@@ -3539,8 +3539,8 @@ R"HTML(ign-items: center; gap: 5px;">
                                 <label for="intercept-receive" style="font-size: 10px; color: var(--color-text-primary); cursor: pointer;">接收包</label>
                             </div>
                             <div style="margin-top: 4px; display: flex; flex-direction: column; gap: 4px;">
-                                <button id="start-intercept" style="padding: 4px 5px; font-size: 10px; background: var(--color-primary); color: white; border: none; border)HTML" \
-R"HTML(-radius: var(--radius-sm); cursor: pointer; transition: all var(--duration-fast) var(--easing-standard); width: 100%;">开始拦截</button>
+                                <button id="start-intercept" style="padding: 4px 5px; font-size: 10px; background: var(--color-primary); color: white; border: none; border-radius: va)HTML" \
+R"HTML(r(--radius-sm); cursor: pointer; transition: all var(--duration-fast) var(--easing-standard); width: 100%;">开始拦截</button>
                                 <button id="stop-intercept" style="padding: 4px 5px; font-size: 10px; background: var(--color-background); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-sm); cursor: pointer; transition: all var(--duration-fast) var(--easing-standard); width: 100%;">停止拦截</button>
                             </div>
                         </div>
@@ -3549,8 +3549,8 @@ R"HTML(-radius: var(--radius-sm); cursor: pointer; transition: all var(--duratio
                     
                     <div style="background: var(--color-background); border: 1px solid var(--color-border); border-radius: 4px; padding: 8px; width: 140px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                            )HTML" \
-R"HTML(<h3 style="font-size: 12px; font-weight: 600; color: var(--color-text-primary); margin: 0;">发送设置</h3>
+                            <h3 style=")HTML" \
+R"HTML(font-size: 12px; font-weight: 600; color: var(--color-text-primary); margin: 0;">发送设置</h3>
                         </div>
                         <div style="display: flex; flex-direction: column; gap: 4px;">
                             <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -3559,8 +3559,8 @@ R"HTML(<h3 style="font-size: 12px; font-weight: 600; color: var(--color-text-pri
                             </div>
                             <div style="display: flex; justify-content: space-between; align-items: center;">
                                 <label for="send-delay" style="font-size: 10px; color: var(--color-text-primary);">发送延迟:</label>
-                                <input type="number" id="send-delay" value="300" min="0" class="input" style=)HTML" \
-R"HTML("width: 40px; font-size: 10px; padding: 3px 5px;">
+                                <input type="number" id="send-delay" value="300" min="0" class="input" style="width: 40p)HTML" \
+R"HTML(x; font-size: 10px; padding: 3px 5px;">
                             </div>
                             <div style="margin-top: 4px; display: flex; flex-direction: column; gap: 4px;">
                                 <button id="start-send" style="padding: 4px 5px; font-size: 10px; background: var(--color-primary); color: white; border: none; border-radius: var(--radius-sm); cursor: pointer; transition: all var(--duration-fast) var(--easing-standard); width: 100%;">开始发送</button>
@@ -3570,21 +3570,21 @@ R"HTML("width: 40px; font-size: 10px; padding: 3px 5px;">
                     </div>
                     
                     
-                    <div s)HTML" \
-R"HTML(tyle="background: var(--color-background); border: 1px solid var(--color-border); border-radius: 4px; padding: 8px; width: 130px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column;">
+                    <div style="backg)HTML" \
+R"HTML(round: var(--color-background); border: 1px solid var(--color-border); border-radius: 4px; padding: 8px; width: 130px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
                             <h3 style="font-size: 12px; font-weight: 600; color: var(--color-text-primary); margin: 0;">高级功能</h3>
                         </div>
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px;">
                             <button id="toggle-packet-window" style="padding: 4px 5px; font-size: 10px; background: var(--color-primary); color: white; border: none; border-radius: var(--radius-sm); cursor: pointer; transition: all var(--duration-fast) var(--easing-standard);">显示封包</button>
-                            <button id="clear-all-packets" style="padding: 4px 5px; font-size: 10px; background: var(--color-)HTML" \
-R"HTML(background); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-sm); cursor: pointer; transition: all var(--duration-fast) var(--easing-standard);">清空封包</button>
+                            <button id="clear-all-packets" style="padding: 4px 5px; font-size: 10px; background: var(--color-background))HTML" \
+R"HTML(; color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-sm); cursor: pointer; transition: all var(--duration-fast) var(--easing-standard);">清空封包</button>
                             <div style="margin: 4px 0; padding: 4px 5px; background: var(--color-background-hover); border-radius: var(--radius-sm); font-size: 10px; color: var(--color-text-secondary); text-align: center; grid-column: 1 / -1;">
                                 <div>当前封包个数: <span id="packet-count">0</span></div>
                             </div>
                             <button id="save-packets" style="padding: 4px 5px; font-size: 10px; background: var(--color-background); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-sm); cursor: pointer; transition: all var(--duration-fast) var(--easing-standard);">保存封包</button>
-                            <button id="load-packets" style="padding: 4px 5px; font-size: 10)HTML" \
-R"HTML(px; background: var(--color-background); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-sm); cursor: pointer; transition: all var(--duration-fast) var(--easing-standard);">载入封包</button>
+                            <button id="load-packets" style="padding: 4px 5px; font-size: 10px; backgro)HTML" \
+R"HTML(und: var(--color-background); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: var(--radius-sm); cursor: pointer; transition: all var(--duration-fast) var(--easing-standard);">载入封包</button>
                         </div>
                     </div>
                     
@@ -3595,16 +3595,16 @@ R"HTML(px; background: var(--color-background); color: var(--color-text-primary)
                         </div>
                         <div style="display: flex; flex-direction: column; gap: 4px;">
                             <div style="display: flex; align-items: center; gap: 5px;">
-                       )HTML" \
-R"HTML(         <input type="checkbox" id="hijack-send" checked style="width: 12px; height: 12px;">
+                                <i)HTML" \
+R"HTML(nput type="checkbox" id="hijack-send" checked style="width: 12px; height: 12px;">
                                 <label for="hijack-send" style="font-size: 10px; color: var(--color-text-primary); cursor: pointer;">劫持发送</label>
                                 <input type="checkbox" id="hijack-recv" checked style="width: 12px; height: 12px;">
                                 <label for="hijack-recv" style="font-size: 10px; color: var(--color-text-primary); cursor: pointer;">劫持接收</label>
                             </div>
                             <div style="display: flex; flex-direction: column; gap: 4px;">
                                 <input type="text" id="hijack-pattern" placeholder="检测文本（十六进制）" style="width: 100%; font-size: 9px; padding: 3px 5px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); box-sizing: border-box;">
-                                <input type="text" id="hijack-replace" placeholder="替换文本" style="width: 100%; font-size: 9px;)HTML" \
-R"HTML( padding: 3px 5px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); box-sizing: border-box;">
+                                <input type="text" id="hijack-replace" placeholder="替换文本" style="width: 100%; font-size: 9px; padding: 3)HTML" \
+R"HTML(px 5px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); box-sizing: border-box;">
                             </div>
                             <select id="hijack-type" style="width: 100%; font-size: 10px; padding: 3px 5px; border: 1px solid var(--color-border); border-radius: var(--radius-sm);">
                                 <option value="block">拦截</option>
@@ -3624,8 +3624,8 @@ R"HTML( padding: 3px 5px; border: 1px solid var(--color-border); border-radius: 
         function openTab(evt, tabName) {
             var tabContents = document.getElementsByClassName('tab-content');
             for (var i = 0; i < tabContents.length; i++) {
-                tabContents[i].className = tabContents[i].className.re)HTML" \
-R"HTML(place(' active', '');
+                tabContents[i].className = tabContents[i].className.replace(' act)HTML" \
+R"HTML(ive', '');
             }
             var tabButtons = document.getElementsByClassName('tab-button');
             for (var i = 0; i < tabButtons.length; i++) {
@@ -3646,8 +3646,8 @@ R"HTML(place(' active', '');
                 tabContents[i].className = tabContents[i].className.replace(' active', '');
             }
             var tabButtons = document.getElementsByClassName('sub-tab-button');
-            for (var i = 0; i < tabButtons.len)HTML" \
-R"HTML(gth; i++) {
+            for (var i = 0; i < tabButtons.length; i++) {)HTML" \
+R"HTML(
                 tabButtons[i].className = tabButtons[i].className.replace(' active', '');
             }
             document.getElementById(tabName).className += ' active';
@@ -3663,8 +3663,8 @@ R"HTML(gth; i++) {
                 if (huangchengWeijiPanel && !huangchengWeijiPanel.hidden && typeof window.refreshHuangchengWeijiTaskProgress === 'function') {
                     window.refreshHuangchengWeijiTaskProgress();
                 }
-                if (huangchengWeijiPanel && !huangchengWeijiPanel.hidden && typeof window.renderHuangchengWei)HTML" \
-R"HTML(jiTasks === 'function') {
+                if (huangchengWeijiPanel && !huangchengWeijiPanel.hidden && typeof window.renderHuangchengWeijiTasks ===)HTML" \
+R"HTML( 'function') {
                     window.renderHuangchengWeijiTasks();
                 }
             }
@@ -3693,8 +3693,8 @@ R"HTML(jiTasks === 'function') {
 
         // 辅助提示功能
         function updateHelperInfo(text) {
-            const helperText =)HTML" \
-R"HTML( document.getElementById('helper-text');
+            const helperText = document.g)HTML" \
+R"HTML(etElementById('helper-text');
             if (helperText) {
                 // 添加滑动特效
                 helperText.classList.remove('slide-in');
@@ -3721,8 +3721,8 @@ R"HTML( document.getElementById('helper-text');
             // 设置递增的延迟时间
             var delay = 0.02;
             for (var i = 0; i < elements.length; i++) {
-             )HTML" \
-R"HTML(   var element = elements[i];
+                var elem)HTML" \
+R"HTML(ent = elements[i];
                 resetAnimation(element);
                 
                 // 根据元素类型设置不同的动画延迟
@@ -3739,9 +3739,9 @@ R"HTML(   var element = elements[i];
                     element.style.animationDelay = delay + 's';
                     delay += 0.02;
                 } else if (element.classList.contains('list-item')) {
-                    element.style.animationDelay = dela)HTML" \
-R"HTML(y + 's';
-                    delay += 0.01;
+                    element.style.animationDelay = delay + 's';
+  )HTML" \
+R"HTML(                  delay += 0.01;
                 } else if (element.classList.contains('divider')) {
                     element.style.animationDelay = delay + 's';
                     delay += 0.01;
@@ -3763,8 +3763,8 @@ R"HTML(y + 's';
 
         // 刷新游戏按钮
         if (refreshGameBtn) {
-            refreshGameBtn.addEventListe)HTML" \
-R"HTML(ner('click', function() {
+            refreshGameBtn.addEventListener('click')HTML" \
+R"HTML(, function() {
                 if (window.chrome && window.chrome.webview) {
                     window.chrome.webview.postMessage('refresh-game');
                 }
@@ -3797,8 +3797,8 @@ R"HTML(ner('click', function() {
         }
 
         // 游戏静音按钮
- )HTML" \
-R"HTML(       if (muteGameBtn) {
+        if ()HTML" \
+R"HTML(muteGameBtn) {
             muteGameBtn.addEventListener('click', function() {
                 if (window.chrome && window.chrome.webview) {
                     window.chrome.webview.postMessage('mute-game');
@@ -3823,8 +3823,8 @@ R"HTML(       if (muteGameBtn) {
                 clearIECacheBtn.disabled = true;
                 clearIECacheBtn.classList.remove('cache-cleared', 'cache-clear-failed');
                 clearIECacheBtn.classList.add('cache-clearing');
-                clearCache)HTML" \
-R"HTML(Text.textContent = '清理中';
+                clearCacheText.textCo)HTML" \
+R"HTML(ntent = '清理中';
                 window.chrome.webview.postMessage('clear-ie-cache');
             });
         }
@@ -3850,8 +3850,8 @@ R"HTML(Text.textContent = '清理中';
             var clearCacheText = document.getElementById('clear-cache-text');
 
             if (!clearIECacheBtn || !clearCacheText) {
-           )HTML" \
-R"HTML(     return;
+                return)HTML" \
+R"HTML(;
             }
 
             clearIECacheBtn.disabled = false;
@@ -3876,8 +3876,8 @@ R"HTML(     return;
         // 和一次强制同步布局（读 scrollHeight 会让浏览器立刻重排），
         // 累积成 O(n^2)。这里改成「拼一次字符串 + 一次插入 + 一帧滚动」。
 
-        // 渲染行数上限，与 C++)HTML" \
-R"HTML( 侧 kPacketUiRenderLimit 保持一致。
+        // 渲染行数上限，与 C++ 侧 kPacketU)HTML" \
+R"HTML(iRenderLimit 保持一致。
         window.packetRenderLimit = 800;
 
         window.__escapePacketHtml = function(value) {
@@ -3899,8 +3899,8 @@ R"HTML( 侧 kPacketUiRenderLimit 保持一致。
             var time = window.__escapePacketHtml(item[3]);
             var label = window.__escapePacketHtml(item[4] || '-');
             var dirColor = isSend ? '#0078d4' : '#2e7d32';
-            var dirBg = isSend ?)HTML" \
-R"HTML( 'rgba(0, 120, 212, 0.08)' : 'rgba(46, 125, 50, 0.08)';
+            var dirBg = isSend ? 'rgba(0, 1)HTML" \
+R"HTML(20, 212, 0.08)' : 'rgba(46, 125, 50, 0.08)';
 
             // 整行只做一次字符串拼接，由调用方一次插入；不再逐行 innerHTML。
             return '<div class="packet-item" data-index="' + (index - 1) + '">'
@@ -3908,9 +3908,9 @@ R"HTML( 'rgba(0, 120, 212, 0.08)' : 'rgba(46, 125, 50, 0.08)';
                 +   '<div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">'
                 +     '<div style="width: 25px; flex-shrink: 0; font-weight: 600; color: var(--color-text-secondary); font-size: 9px; text-align: center;">' + index + '.</div>'
                 +     '<div style="width: 30px; flex-shrink: 0; font-weight: 600; color: ' + dirColor + '; font-size: 9px; background: ' + dirBg + '; padding: 2px 4px; border-radius: 2px; text-align: center;">' + displayDirection + '</div>'
-                +     '<div style="width: 50px; flex-shrink: 0; color: var(--color-text-secondary); font-size: 8px; font-family: \'Consolas\', monospace;">' + time + '</d)HTML" \
-R"HTML(iv>'
-                +     '<div style="flex: 1; min-width: 0; color: var(--color-primary); font-size: 8px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">' + label + '</div>'
+                +     '<div style="width: 50px; flex-shrink: 0; color: var(--color-text-secondary); font-size: 8px; font-family: \'Consolas\', monospace;">' + time + '</div>'
+      )HTML" \
+R"HTML(          +     '<div style="flex: 1; min-width: 0; color: var(--color-primary); font-size: 8px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">' + label + '</div>'
                 +   '</div>'
                 +   '<div class="packet-hex" style="color: var(--color-text-primary); font-family: \'Consolas\', monospace; font-size: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px;">' + hex + '</div>'
                 + '</div>'
@@ -3927,9 +3927,9 @@ R"HTML(iv>'
         window.schedulePacketListScroll = function(nearBottom) {
             if (typeof nearBottom === 'boolean') {
                 window.__packetScrollNearBottom = nearBottom;
-     )HTML" \
-R"HTML(       }
-            if (window.__packetScrollPending) return;
+            }
+  )HTML" \
+R"HTML(          if (window.__packetScrollPending) return;
             window.__packetScrollPending = true;
 
             var run = function() {
@@ -3951,8 +3951,8 @@ R"HTML(       }
             var pListItems = document.getElementById('packet-list-items');
             if (!pListItems || !items || !items.length) return;
             if (typeof generation === 'number' && generation !== window.__packetGeneration) {
-                return;  // 属于上一)HTML" \
-R"HTML(世代的批次，整表已经重建过了
+                return;  // 属于上一世代的批次，整表已经重)HTML" \
+R"HTML(建过了
             }
 
             // 先判断用户是否停在底部：插入之后 scrollHeight 已经变了，再判断就晚了。
@@ -3978,8 +3978,8 @@ R"HTML(世代的批次，整表已经重建过了
         };
 
         // 整表重建入口：一次 innerHTML 替换，替代原先的「清空 + n 次 ExecuteScript」。
-        window.re)HTML" \
-R"HTML(placePacketList = function(items, total, generation) {
+        window.replacePacket)HTML" \
+R"HTML(List = function(items, total, generation) {
             var pListItems = document.getElementById('packet-list-items');
             if (!pListItems) return;
             if (typeof generation === 'number') {
@@ -4005,8 +4005,8 @@ R"HTML(placePacketList = function(items, total, generation) {
             var isSend = (direction === '发送包' || direction === '发送') ? 1 : 0;
             window.addPacketsToList([[index, isSend, hex, time, label]]);
         };
-)HTML" \
-R"HTML(        window.addPacketToUI = window.addPacketToList; // 兼容性别名
+        win)HTML" \
+R"HTML(dow.addPacketToUI = window.addPacketToList; // 兼容性别名
 
         // 灵玉列表更新功能
         window.currentLingyuData = null;
@@ -4028,9 +4028,9 @@ R"HTML(        window.addPacketToUI = window.addPacketToList; // 兼容性别名
                 }
                 window.renderLingyuList(data.items);
                 window.updateSelectedLingyuDisplay();
-            } c)HTML" \
-R"HTML(atch (e) {
-            }
+            } catch (e) {
+)HTML" \
+R"HTML(            }
         };
 
         window.renderLingyuList = function(items) {
@@ -4052,8 +4052,8 @@ R"HTML(atch (e) {
                 const isSelected = window.selectedLingyuIndices.has(String(item.symmIndex));
                 const row = document.createElement('div');
                 row.style.display = 'grid';
- )HTML" \
-R"HTML(               row.style.gridTemplateColumns = '55px 40px 65px 1fr';
+            )HTML" \
+R"HTML(    row.style.gridTemplateColumns = '55px 40px 65px 1fr';
                 row.style.padding = '3px 6px';
                 row.style.borderBottom = '1px solid var(--color-border)';
                 row.style.alignItems = 'center';
@@ -4070,8 +4070,8 @@ R"HTML(               row.style.gridTemplateColumns = '55px 40px 65px 1fr';
                 };
                 row.onmouseout = () => {
                     if (!window.selectedLingyuIndices.has(String(item.symmIndex))) {
-                        row.s)HTML" \
-R"HTML(tyle.backgroundColor = 'transparent';
+                        row.style.backgr)HTML" \
+R"HTML(oundColor = 'transparent';
                     } else {
                         row.style.backgroundColor = 'var(--color-background-secondary)';
                     }
@@ -4087,8 +4087,8 @@ R"HTML(tyle.backgroundColor = 'transparent';
                         attrHtml += `<span style="display: inline-block; background: #e8f5e8; color: #2e7d32; padding: 1px 3px; border-radius: 2px; margin-right: 2px; font-weight: 500; font-size: 9.5px;">${attr.nativeName}:${attr.nativeValue}</span>`;
                     });
                 } else {
-                    attrHtml = '<span style="color: var(--color-text-tertiary); font-size: 10.5px;)HTML" \
-R"HTML(">无</span>';
+                    attrHtml = '<span style="color: var(--color-text-tertiary); font-size: 10.5px;">无</span>')HTML" \
+R"HTML(;
                 }
                 
                 row.innerHTML = `
@@ -4105,8 +4105,8 @@ R"HTML(">无</span>';
         window.selectLingyu = function(item) {
             const indexStr = String(item.symmIndex);
             if (window.selectedLingyuIndices.has(indexStr)) {
-                window.selectedLingyuInd)HTML" \
-R"HTML(ices.delete(indexStr);
+                window.selectedLingyuIndices.delete)HTML" \
+R"HTML((indexStr);
             } else {
                 window.selectedLingyuIndices.add(indexStr);
                 // 自动将选中的灵玉添加到分解队列
@@ -4132,8 +4132,8 @@ R"HTML(ices.delete(indexStr);
             const indexStr = String(item.symmIndex);
 
             // 检查是否已存在于分解队列中
-            const e)HTML" \
-R"HTML(xists = window.decomposeQueue.some(q => q.index === indexStr);
+            const exists = win)HTML" \
+R"HTML(dow.decomposeQueue.some(q => q.index === indexStr);
             if (!exists) {
                 window.decomposeQueue.push({
                     index: indexStr,
@@ -4156,8 +4156,8 @@ R"HTML(xists = window.decomposeQueue.some(q => q.index === indexStr);
                 return;
             }
             
-            let html = `<div style="font-weight: 600; color: var(--color-primary); margin-bottom: 4px; border-bottom: 1px solid var(--c)HTML" \
-R"HTML(olor-border); padding-bottom: 2px;">已选择 (${window.selectedLingyuIndices.size})</div>`;
+            let html = `<div style="font-weight: 600; color: var(--color-primary); margin-bottom: 4px; border-bottom: 1px solid var(--color-border)HTML" \
+R"HTML(); padding-bottom: 2px;">已选择 (${window.selectedLingyuIndices.size})</div>`;
             
             // 找到对应的灵玉对象并显示
             const selectedItems = (window.currentLingyuData.items || []).filter(item => 
@@ -4172,8 +4172,8 @@ R"HTML(olor-border); padding-bottom: 2px;">已选择 (${window.selectedLingyuInd
                             <span style="font-weight: 500;">${item.symmName}</span>
                             <span style="color: var(--color-text-tertiary);">#${item.symmIndex}</span>
                         </div>
-                        <div style="font-size: 8.5px; c)HTML" \
-R"HTML(olor: var(--color-text-secondary);">${attrs || '无属性'}</div>
+                        <div style="font-size: 8.5px; color: var(-)HTML" \
+R"HTML(-color-text-secondary);">${attrs || '无属性'}</div>
                     </div>
                 `;
             });
@@ -4208,8 +4208,8 @@ R"HTML(olor: var(--color-text-secondary);">${attrs || '无属性'}</div>
         };
 
         // 从分解队列中移除单个项目
-        window.removeItemFromDec)HTML" \
-R"HTML(omposeQueue = function(index) {
+        window.removeItemFromDecomposeQueue)HTML" \
+R"HTML( = function(index) {
             // 从队列中移除指定索引的项目
             window.decomposeQueue = window.decomposeQueue.filter(q => q.index !== index);
 
@@ -4232,9 +4232,9 @@ R"HTML(omposeQueue = function(index) {
                     listContainer.innerHTML = '<div style="text-align:center;padding:10px;color:var(--color-text-tertiary);font-size:10.5px;">未添加灵玉</div>';
                     if (countElement) countElement.textContent = '已添加: 0 个灵玉';
                     return;
-          )HTML" \
-R"HTML(      }
-                
+                }
+   )HTML" \
+R"HTML(             
                 if (countElement) countElement.textContent = '已添加: ' + window.decomposeQueue.length + ' 个灵玉';
                 
                 // 使用flexbox布局，一行显示两个项目
@@ -4246,8 +4246,8 @@ R"HTML(      }
                     // 选择框
                     html += '<input type="checkbox" class="queue-item-checkbox" data-index="' + item.index + '" style="width:12px;height:12px;flex-shrink:0;" />';
                     // 序号
-                    html += '<span style="display:inline-block;background:var(--color-background-second)HTML" \
-R"HTML(ary);color:var(--color-text-primary);padding:1px 4px;border-radius:2px;font-size:9.5px;font-weight:500;white-space:nowrap;flex-shrink:0;">#' + item.index + '</span>';
+                    html += '<span style="display:inline-block;background:var(--color-background-secondary);color:)HTML" \
+R"HTML(var(--color-text-primary);padding:1px 4px;border-radius:2px;font-size:9.5px;font-weight:500;white-space:nowrap;flex-shrink:0;">#' + item.index + '</span>';
                     // 名称
                     html += '<span style="color:var(--color-text-primary);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;">' + (item.name || '未知') + '</span>';
                     // 属性（简约显示）
@@ -4255,8 +4255,8 @@ R"HTML(ary);color:var(--color-text-primary);padding:1px 4px;border-radius:2px;fo
                         html += '<span style="display:inline-block;background:#e8f5e8;color:#2e7d32;padding:1px 3px;border-radius:2px;font-weight:500;font-size:8.5px;flex-shrink:0;">' + item.attrs + '</span>';
                     }
                     // 美化的删除按钮
-                    html += '<button onclick="window.removeItemFromDecomposeQueue(\'' + item.index + '\')" style="width:16px;height:16px;border:none;border-radius:50%;background:var(--color-text-tertiary);color:white;font-size:9.5px;cursor:po)HTML" \
-R"HTML(inter;display:flex;align-items:center;justify-content:center;font-weight:bold;">×</button>';
+                    html += '<button onclick="window.removeItemFromDecomposeQueue(\'' + item.index + '\')" style="width:16px;height:16px;border:none;border-radius:50%;background:var(--color-text-tertiary);color:white;font-size:9.5px;cursor:pointer;displ)HTML" \
+R"HTML(ay:flex;align-items:center;justify-content:center;font-weight:bold;">×</button>';
                     html += '</div>';
                 }
                 html += '</div>';
@@ -4285,8 +4285,8 @@ R"HTML(inter;display:flex;align-items:center;justify-content:center;font-weight:
                 if (window.decomposeQueue.length === 0) {
                     // 更新辅助提示文本
                     if (window.updateHelperText) {
-                        window.updateHelperText('分解队列)HTML" \
-R"HTML(为空，请先添加灵玉');
+                        window.updateHelperText('分解队列为空，请先添加灵玉'))HTML" \
+R"HTML(;
                     }
                     return;
                 }
@@ -4317,8 +4317,8 @@ R"HTML(为空，请先添加灵玉');
 
                     window.chrome.webview.postMessage(request);
                 } else {
-       )HTML" \
-R"HTML(             // 更新辅助提示文本
+                  )HTML" \
+R"HTML(  // 更新辅助提示文本
                     if (window.updateHelperText) {
                         window.updateHelperText('错误: WebView2 API不可用');
                     }
@@ -4348,8 +4348,8 @@ R"HTML(             // 更新辅助提示文本
                 // 1. Magic: "SD" (2字节)
                 hex += "44 53 ";
 
-      )HTML" \
-R"HTML(          // 2. Length field (2字节，固定为00 00)
+                /)HTML" \
+R"HTML(/ 2. Length field (2字节，固定为00 00)
                 hex += "00 00 ";
 
                 // 3. Opcode: 0x00121816 (4字节)
@@ -4379,8 +4379,8 @@ R"HTML(          // 2. Length field (2字节，固定为00 00)
             window.renderDecomposeQueue();
 
             // 清空左侧选中
-      )HTML" \
-R"HTML(      window.selectedLingyuIndices.clear();
+            windo)HTML" \
+R"HTML(w.selectedLingyuIndices.clear();
 
             // 安全地重新渲染灵玉列表
             if (window.currentLingyuData && window.currentLingyuData.items) {
@@ -4407,9 +4407,9 @@ R"HTML(      window.selectedLingyuIndices.clear();
             var statusEl = document.getElementById('daily-task-status');
             if (statusEl) {
                 statusEl.textContent = text;
-                statusEl.style.color = isRunning ? 'var(--color-primary)' : 'var(--color-text-seco)HTML" \
-R"HTML(ndary)';
-            }
+                statusEl.style.color = isRunning ? 'var(--color-primary)' : 'var(--color-text-secondary)';
+  )HTML" \
+R"HTML(          }
             window.isDailyTaskRunning = isRunning;
             
             // 更新所有相关按钮状态
@@ -4432,8 +4432,8 @@ R"HTML(ndary)';
             var activityBtn = document.getElementById('complete-activity-tasks');
             if (activityBtn) {
                 activityBtn.disabled = isRunning;
-      )HTML" \
-R"HTML(          activityBtn.textContent = isRunning ? '执行中...' : '一键活动';
+                a)HTML" \
+R"HTML(ctivityBtn.textContent = isRunning ? '执行中...' : '一键活动';
             }
         };
 
@@ -4450,8 +4450,8 @@ R"HTML(          activityBtn.textContent = isRunning ? '执行中...' : '一键�
             if (document.getElementById('family-checkin').checked) flags |= 0x10;   // 家族考勤
             if (document.getElementById('family-report').checked) flags |= 0x20;    // 家族报道
             if (document.getElementById('family-defend').checked) flags |= 0x40;    // 家族保卫
-            if (document.getElementById('shop-surprise').checked))HTML" \
-R"HTML( flags |= 0x80;    // 商城惊喜
+            if (document.getElementById('shop-surprise').checked) flags |= 0)HTML" \
+R"HTML(x80;    // 商城惊喜
             
             if (flags === 0) {
                 window.updateDailyTaskStatus('请至少勾选一项日常活动', false);
@@ -4480,8 +4480,8 @@ R"HTML( flags |= 0x80;    // 商城惊喜
             var steps = [];
 
             var runCompEl = document.getElementById('act-run-competition');
-         )HTML" \
-R"HTML(   if (runCompEl && runCompEl.checked) {
+            if (runC)HTML" \
+R"HTML(ompEl && runCompEl.checked) {
                 steps.push({
                     label: '障碍赛跑',
                     msg: { type: 'daily_run_competition', times: 3 },
@@ -4504,9 +4504,9 @@ R"HTML(   if (runCompEl && runCompEl.checked) {
                     waitMs: 3000
                 });
             }
-            var gomokuEl = document.getElementById('act-gomoku)HTML" \
-R"HTML(');
-            if (gomokuEl && gomokuEl.checked) {
+            var gomokuEl = document.getElementById('act-gomoku');
+       )HTML" \
+R"HTML(     if (gomokuEl && gomokuEl.checked) {
                 steps.push({
                     label: '五子棋',
                     msg: { type: 'daily_gomoku', times: 1 },
@@ -4531,9 +4531,9 @@ R"HTML(');
                 var step = steps[index];
                 window.updateDailyTaskStatus('正在执行 ' + step.label + '（' + (index + 1) + '/' + total + '）...', true);
                 if (window.chrome && window.chrome.webview) {
-                    window.chrome.webview.postMessage(step.msg);)HTML" \
-R"HTML(
-                }
+                    window.chrome.webview.postMessage(step.msg);
+          )HTML" \
+R"HTML(      }
                 var delay = step.waitMs || 10000;
                 index++;
                 setTimeout(runNextStep, delay);
@@ -4564,8 +4564,8 @@ R"HTML(
             
             if (flags === 0) {
                 window.updateDailyTaskStatus('请至少勾选一项试炼活动', false);
-           )HTML" \
-R"HTML(     window.updateHelperText('请至少勾选一项试炼活动');
+                window)HTML" \
+R"HTML(.updateHelperText('请至少勾选一项试炼活动');
                 return;
             }
             
@@ -4593,8 +4593,8 @@ R"HTML(     window.updateHelperText('请至少勾选一项试炼活动');
         // 玄塔功能 - 购买18个骰子
         window.buyDice18 = function() {
             if (window.chrome && window.chrome.webview) {
-                window.chrome.webview.postMessage()HTML" \
-R"HTML(JSON.stringify({ 
+                window.chrome.webview.postMessage(JSON.string)HTML" \
+R"HTML(ify({ 
                     action: 'buy_dice_18'
                 }));
             }
@@ -4620,8 +4620,8 @@ R"HTML(JSON.stringify({
                 }));
                 // 更新按钮状态
                 var startBtn = document.getElementById('start-shuangtai');
-                var stopBtn = docu)HTML" \
-R"HTML(ment.getElementById('stop-shuangtai');
+                var stopBtn = document.getEle)HTML" \
+R"HTML(mentById('stop-shuangtai');
                 if (startBtn) startBtn.disabled = true;
                 if (stopBtn) stopBtn.disabled = false;
             }
@@ -4644,8 +4644,8 @@ R"HTML(ment.getElementById('stop-shuangtai');
         // 双台谷刷级 - 更新妖怪和技能下拉框
         window.updateShuangTaiUI = function(petName, skillName, petCount, canStart) {
             var petSelect = document.getElementById('shuangtai-pet');
-            var skillSelect = document.getElementById('shuang)HTML" \
-R"HTML(tai-skill');
+            var skillSelect = document.getElementById('shuangtai-skill'))HTML" \
+R"HTML(;
             var startBtn = document.getElementById('start-shuangtai');
             var stopBtn = document.getElementById('stop-shuangtai');
             
@@ -4671,9 +4671,9 @@ R"HTML(tai-skill');
 
         window.setHuangchengWeijiTaskDefs = function(defs) {
             if (!defs || !defs.length) {
-               )HTML" \
-R"HTML( return;
-            }
+                return;
+  )HTML" \
+R"HTML(          }
             window.huangchengWeijiTaskDefs = defs;
             renderHuangchengWeijiTasks();
         };
@@ -4707,8 +4707,8 @@ R"HTML( return;
         }
 
         // 配方按子任务顺序推送，同一 taskName 即一个任务系列（皇城危机 / 魔晶战记 …）。
-        function collec)HTML" \
-R"HTML(tHuangchengWeijiGroups() {
+        function collectHuangcheng)HTML" \
+R"HTML(WeijiGroups() {
             var groups = [];
             var byName = {};
             for (var i = 0; i < window.huangchengWeijiTaskDefs.length; i++) {
@@ -4735,9 +4735,9 @@ R"HTML(tHuangchengWeijiGroups() {
         }
 
         // 当前系列：优先用用户点选的；否则落在第一个还有未完成子任务的系列。
-        function pickActiveHuangchengGroup(g)HTML" \
-R"HTML(roups) {
-            var state = window.huangchengWeijiState;
+        function pickActiveHuangchengGroup(groups) {
+  )HTML" \
+R"HTML(          var state = window.huangchengWeijiState;
             for (var i = 0; i < groups.length; i++) {
                 if (groups[i].name === state.activeGroup) {
                     return groups[i];
@@ -4760,9 +4760,9 @@ R"HTML(roups) {
             for (var i = 0; i < groups.length; i++) {
                 var group = groups[i];
                 html += '<button class="hw-group' + (group === active ? ' active' : '') +
-                        '" onclick="window.selectHuangchengWeijiGroup(' + i)HTML" \
-R"HTML( + ')">' +
-                        escapeHtml(group.name) +
+                        '" onclick="window.selectHuangchengWeijiGroup(' + i + ')">' +
+)HTML" \
+R"HTML(                        escapeHtml(group.name) +
                         '<span class="hw-group-count">' + countGroupDone(group) + '/' + group.items.length + '</span>' +
                         '</button>';
             }
@@ -4786,8 +4786,8 @@ R"HTML( + ')">' +
                 return;
             }
 
-            var t)HTML" \
-R"HTML(otal = window.huangchengWeijiTaskDefs.length;
+            var total = wind)HTML" \
+R"HTML(ow.huangchengWeijiTaskDefs.length;
             var completedCount = 0;
             var acceptedCount = 0;
             var selectedCount = 0;
@@ -4808,8 +4808,8 @@ R"HTML(otal = window.huangchengWeijiTaskDefs.length;
                     var isSelected = !!state.selectedMap[taskKey];
                     if (hideCompleted && isCompleted) {
                         continue;
-       )HTML" \
-R"HTML(             }
+                  )HTML" \
+R"HTML(  }
                     var statusText = isCompleted ? '已完成' : (isAccepted ? '进行中' : '待执行');
                     var tip = task.subtaskId + ' · ' + (task.sceneName || '') + ' · ' + statusText;
                     html += '<label class="hw-task' + (isCompleted ? ' hw-done' : '') +
@@ -4823,8 +4823,8 @@ R"HTML(             }
             }
             if (!html) {
                 html = '<div style="font-size: 9.5px; color: var(--color-text-tertiary); padding: 4px;">' +
-                       (active ? '该系列已全部完成' )HTML" \
-R"HTML(: '正在加载主线任务列表...') + '</div>';
+                       (active ? '该系列已全部完成' : '正在加载主线任务)HTML" \
+R"HTML(列表...') + '</div>';
             }
             taskEl.innerHTML = html;
 
@@ -4849,8 +4849,8 @@ R"HTML(: '正在加载主线任务列表...') + '</div>';
         }
 
         window.selectHuangchengWeijiGroup = function(index) {
-            var groups = w)HTML" \
-R"HTML(indow.huangchengWeijiGroups || [];
+            var groups = window.huang)HTML" \
+R"HTML(chengWeijiGroups || [];
             if (index < 0 || index >= groups.length) {
                 return;
             }
@@ -4877,8 +4877,8 @@ R"HTML(indow.huangchengWeijiGroups || [];
             var groups = window.huangchengWeijiGroups || [];
             var active = null;
             for (var i = 0; i < groups.length; i++) {
-                if (groups[i].name === state.a)HTML" \
-R"HTML(ctiveGroup) {
+                if (groups[i].name === state.activeGroup))HTML" \
+R"HTML( {
                     active = groups[i];
                     break;
                 }
@@ -4910,8 +4910,8 @@ R"HTML(ctiveGroup) {
                 return;
             }
             state.hideCompleted = !!enabled;
-            ren)HTML" \
-R"HTML(derHuangchengWeijiTasks();
+            renderHuangche)HTML" \
+R"HTML(ngWeijiTasks();
         };
 
         // USER_TASK_LIST 一次只回一个任务组，进度按组累加，不覆盖其它系列的结果。
@@ -4936,9 +4936,9 @@ R"HTML(derHuangchengWeijiTasks();
         window.updateHuangchengWeijiStatus = function(text, isRunning) {
             var state = window.huangchengWeijiState;
             if (state) {
-                state.isRunning = !!is)HTML" \
-R"HTML(Running;
-            }
+                state.isRunning = !!isRunning;
+  )HTML" \
+R"HTML(          }
             var statusEl = document.getElementById('huangcheng-weiji-status');
             if (statusEl) {
                 statusEl.textContent = text;
@@ -4959,8 +4959,8 @@ R"HTML(Running;
             var taskId = 2001000;
             for (var i = 0; i < groups.length; i++) {
                 if (groups[i].name === state.activeGroup && groups[i].taskId) {
-                    taskId)HTML" \
-R"HTML( = groups[i].taskId;
+                    taskId = groups[i)HTML" \
+R"HTML(].taskId;
                     break;
                 }
             }
@@ -4990,8 +4990,8 @@ R"HTML( = groups[i].taskId;
             }
 
             window.updateHuangchengWeijiStatus('正在同步主线任务进度...', true);
-            window.u)HTML" \
-R"HTML(pdateHelperText('正在同步主线任务进度...');
+            window.updateHelper)HTML" \
+R"HTML(Text('正在同步主线任务进度...');
 
             if (window.chrome && window.chrome.webview) {
                 window.chrome.webview.postMessage({
@@ -5016,8 +5016,8 @@ R"HTML(pdateHelperText('正在同步主线任务进度...');
             var statusEl = document.getElementById('task-zone-status');
             if (statusEl) {
                 statusEl.textContent = text;
-                statusEl.style.color = isRunning ? 'var(--color-primary))HTML" \
-R"HTML(' : 'var(--color-text-secondary)';
+                statusEl.style.color = isRunning ? 'var(--color-primary)' : 'var(--)HTML" \
+R"HTML(color-text-secondary)';
             }
             window.isTaskZoneRunning = isRunning;
 
@@ -5047,8 +5047,8 @@ R"HTML(' : 'var(--color-text-secondary)';
         };
 
         window.stopTaskZone = function() {
-    )HTML" \
-R"HTML(        if (!window.isTaskZoneRunning) return;
+            if )HTML" \
+R"HTML((!window.isTaskZoneRunning) return;
 
             window.updateHelperText('正在停止任务区...');
             if (window.chrome && window.chrome.webview) {
@@ -5063,7 +5063,7 @@ R"HTML(        if (!window.isTaskZoneRunning) return;
         // 剩余次数由 C++ 侧通过 window.updateActivityCounts 回填；次数为 0
         // 时自动禁用该行，避免无效操作。
         // ====================================================================
-        window.actLatestIds = [721, 877, 730, 880, 882, 808, 883];
+        window.actLatestIds = [705, 782, 885, 882, 808, 883, 762];
 
         // C++ 回填各活动剩余次数：{ "717": 3, "822": 0, ... }
         // 值为负数或 null 表示未知，显示“--”且不禁用。
@@ -5072,8 +5072,8 @@ R"HTML(        if (!window.isTaskZoneRunning) return;
             window.actLatestCounts = window.actLatestCounts || {};
             window.actLatestIds.forEach(function(id) {
                 var raw = counts[id];
-      )HTML" \
-R"HTML(          if (raw === undefined) raw = counts[String(id)];
+                i)HTML" \
+R"HTML(f (raw === undefined) raw = counts[String(id)];
                 if (raw === undefined) return;
                 window.actLatestCounts[id] = raw;
                 window.applyActivityCount(id, raw);
@@ -5096,8 +5096,8 @@ R"HTML(          if (raw === undefined) raw = counts[String(id)];
                 return;
             }
 
-            countEl.textContent )HTML" \
-R"HTML(= '剩 ' + n;
+            countEl.textContent = '剩 ' + n;)HTML" \
+R"HTML(
             if (n <= 0) {
                 countEl.className = 'act-item-count act-count-zero';
                 rowEl.classList.add('act-disabled');
@@ -5121,8 +5121,8 @@ R"HTML(= '剩 ' + n;
         window.refreshActivityCounts = function() {
             window.updateHelperText('正在获取活动剩余次数...');
             if (window.chrome && window.chrome.webview) {
-                window.chrome)HTML" \
-R"HTML(.webview.postMessage(JSON.stringify({
+                window.chrome.webview.po)HTML" \
+R"HTML(stMessage(JSON.stringify({
                     action: 'refresh_activity_counts'
                 }));
             }
@@ -5148,9 +5148,9 @@ R"HTML(.webview.postMessage(JSON.stringify({
             window.updateHelperText('开始执行 ' + picked.length + ' 个活动（顺序执行，直到次数用完）...');
             window.chrome.webview.postMessage(JSON.stringify({
                 action: 'one_key_latest_batch',
-                activity_ids:)HTML" \
-R"HTML( picked
-            }));
+                activity_ids: picked
+   )HTML" \
+R"HTML(         }));
         };
 
         // 停止最新活动一键执行
@@ -5176,8 +5176,8 @@ R"HTML( picked
             document.getElementById('heaven-furui-target').textContent = maxBoxes;
             document.getElementById('heaven-furui-count').textContent = '0';
             
-    )HTML" \
-R"HTML(        window.heavenFuruiRunning = true;
+            win)HTML" \
+R"HTML(dow.heavenFuruiRunning = true;
             
             // 更新按钮状态
             document.getElementById('start-heaven-furui').disabled = true;
@@ -5202,9 +5202,9 @@ R"HTML(        window.heavenFuruiRunning = true;
             document.getElementById('stop-heaven-furui').disabled = true;
             
             if (window.chrome && window.chrome.webview) {
-                window.chrome.webview.postMessage(JSON.stringif)HTML" \
-R"HTML(y({ 
-                    action: 'stop_heaven_furui'
+                window.chrome.webview.postMessage(JSON.stringify({ 
+      )HTML" \
+R"HTML(              action: 'stop_heaven_furui'
                 }));
             }
         };
@@ -5231,8 +5231,8 @@ R"HTML(y({
             }
         };
 
-        window.stopHorseCompetiti)HTML" \
-R"HTML(on = function() {
+        window.stopHorseCompetition = functi)HTML" \
+R"HTML(on() {
             if (window.chrome && window.chrome.webview) {
                 window.chrome.webview.postMessage(JSON.stringify({
                     action: 'stop_horse_competition'
@@ -5256,9 +5256,9 @@ R"HTML(on = function() {
             if (statusEl) {
                 statusEl.textContent = text;
                 // 跑动中用主色，报错/收工用次级色，一眼能分开。
-                var active = (phase === 'r)HTML" \
-R"HTML(unning');
-                statusEl.style.color = active
+                var active = (phase === 'running');
+ )HTML" \
+R"HTML(               statusEl.style.color = active
                     ? 'var(--color-text-primary)'
                     : 'var(--color-text-tertiary)';
             }
@@ -5288,9 +5288,9 @@ R"HTML(unning');
             
             window.updateDailyTaskStatus('正在执行跳舞大赛...', true);
             window.updateHelperText('正在执行跳舞大赛...');
-           )HTML" \
-R"HTML( 
-            // 发送到C++端
+            
+         )HTML" \
+R"HTML(   // 发送到C++端
             if (window.chrome && window.chrome.webview) {
                 window.chrome.webview.postMessage({
                     type: 'daily_tasks',
@@ -5322,8 +5322,8 @@ R"HTML(
             // 收集选中的采集物品
             var flags = 0;
             for (var i = 0; i < 16; i++) {
-   )HTML" \
-R"HTML(             var checkbox = document.getElementById('collect-' + i);
+              )HTML" \
+R"HTML(  var checkbox = document.getElementById('collect-' + i);
                 if (checkbox && checkbox.checked) {
                     flags |= (1 << i);
                 }
@@ -5352,8 +5352,8 @@ R"HTML(             var checkbox = document.getElementById('collect-' + i);
             
             if (count >= window.danceGameData.maxCount) {
                 window.updateDailyTaskStatus('跳舞大赛已完成全部3次', false);
-)HTML" \
-R"HTML(                window.updateHelperText('跳舞大赛已完成全部3次');
+           )HTML" \
+R"HTML(     window.updateHelperText('跳舞大赛已完成全部3次');
             } else {
                 window.updateDailyTaskStatus('跳舞完成，已完成 ' + count + '/3 次', false);
                 window.updateHelperText('跳舞完成，已完成 ' + count + '/3 次');
@@ -5378,8 +5378,8 @@ R"HTML(                window.updateHelperText('跳舞大赛已完成全部3次'
                     logList.scrollTop = logList.scrollHeight;
                 }
             };
-          )HTML" \
-R"HTML(  if (window.requestAnimationFrame) {
+            if (windo)HTML" \
+R"HTML(w.requestAnimationFrame) {
                 window.requestAnimationFrame(run);
             } else {
                 window.setTimeout(run, 0);
@@ -5405,8 +5405,8 @@ R"HTML(  if (window.requestAnimationFrame) {
             }
             var empty = document.createElement('div');
             empty.className = 'log-empty';
-       )HTML" \
-R"HTML(     empty.innerHTML =
+            empty.)HTML" \
+R"HTML(innerHTML =
                 '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">' +
                     '<path d="M4.4 2.4h4.9l2.9 2.9v8.3a.9.9 0 0 1-.9.9H4.4a.9.9 0 0 1-.9-.9V3.3a.9.9 0 0 1 .9-.9z"/>' +
                     '<path d="M9.3 2.4v2.9h2.9"/>' +
@@ -5431,8 +5431,8 @@ R"HTML(     empty.innerHTML =
             }
 
             // 创建时间戳
-   )HTML" \
-R"HTML(         var now = new Date();
+            va)HTML" \
+R"HTML(r now = new Date();
             var timeStr = now.getHours().toString().padStart(2, '0') + ':' +
                          now.getMinutes().toString().padStart(2, '0') + ':' +
                          now.getSeconds().toString().padStart(2, '0');
@@ -5454,8 +5454,8 @@ R"HTML(         var now = new Date();
                     if (!oldest) break;
                     logList.removeChild(oldest);
                 }
-               )HTML" \
-R"HTML( // 只在真正裁剪后重编号，避免每条日志都遍历一遍数组。
+                // 只在真正裁剪后)HTML" \
+R"HTML(重编号，避免每条日志都遍历一遍数组。
                 for (var renumber = 0; renumber < window.helperLogData.length; renumber++) {
                     window.helperLogData[renumber].index = renumber + 1;
                 }
@@ -5479,8 +5479,8 @@ R"HTML( // 只在真正裁剪后重编号，避免每条日志都遍历一遍数
             cellText.title = logItem.content;
 
             logDiv.appendChild(cellIndex);
-            logDiv.ap)HTML" \
-R"HTML(pendChild(cellTime);
+            logDiv.appendChild(c)HTML" \
+R"HTML(ellTime);
             logDiv.appendChild(cellText);
 
             logList.appendChild(logDiv);
@@ -5513,8 +5513,8 @@ R"HTML(pendChild(cellTime);
 
         // 日常活动完成回调
         window.onDailyTaskComplete = function(completedCount, totalCount) {
-            window.updateDailyTaskStatus('已完成 ' + c)HTML" \
-R"HTML(ompletedCount + '/' + totalCount + ' 项日常活动', false);
+            window.updateDailyTaskStatus('已完成 ' + completedCou)HTML" \
+R"HTML(nt + '/' + totalCount + ' 项日常活动', false);
             window.updateHelperText('已完成 ' + completedCount + '/' + totalCount + ' 项日常活动');
         };
 
@@ -5540,8 +5540,8 @@ R"HTML(ompletedCount + '/' + totalCount + ' 项日常活动', false);
             var btnMinimize = document.getElementById('btn-minimize');
             if (btnMinimize) {
                 btnMinimize.addEventListener('click', function() {
-                    window.chrome.webview.postMe)HTML" \
-R"HTML(ssage({ type: 'window-minimize' });
+                    window.chrome.webview.postMessage({ typ)HTML" \
+R"HTML(e: 'window-minimize' });
                 });
             }
             
@@ -5565,8 +5565,8 @@ R"HTML(ssage({ type: 'window-minimize' });
             if (danceBtn) {
                 danceBtn.addEventListener('click', window.completeDanceTasks);
             }
-          )HTML" \
-R"HTML(  var activityBtn = document.getElementById('complete-activity-tasks');
+            var activ)HTML" \
+R"HTML(ityBtn = document.getElementById('complete-activity-tasks');
             if (activityBtn) {
                 activityBtn.addEventListener('click', window.completeActivityTasks);
             }
@@ -5584,8 +5584,8 @@ R"HTML(  var activityBtn = document.getElementById('complete-activity-tasks');
                     window.toggleHuangchengWeijiHideCompleted(this.checked);
                 });
             }
-            var refreshHuangchengBtn = document.get)HTML" \
-R"HTML(ElementById('refresh-huangcheng-weiji');
+            var refreshHuangchengBtn = document.getElementById)HTML" \
+R"HTML(('refresh-huangcheng-weiji');
             if (refreshHuangchengBtn) {
                 refreshHuangchengBtn.addEventListener('click', window.refreshHuangchengWeijiTaskProgress);
             }
@@ -5601,8 +5601,8 @@ R"HTML(ElementById('refresh-huangcheng-weiji');
             if (startHuangchengBtn) {
                 startHuangchengBtn.addEventListener('click', window.startHuangchengWeijiTask);
             }
-            var stopHuangchengBtn = document.getElementById('stop-huang)HTML" \
-R"HTML(cheng-weiji');
+            var stopHuangchengBtn = document.getElementById('stop-huangcheng-weiji)HTML" \
+R"HTML(');
             if (stopHuangchengBtn) {
                 stopHuangchengBtn.addEventListener('click', window.stopHuangchengWeijiTask);
             }
@@ -5622,8 +5622,8 @@ R"HTML(cheng-weiji');
             if (queryShuangTaiBtn) {
                 queryShuangTaiBtn.addEventListener('click', window.queryShuangTai);
             }
-            var stopShuangT)HTML" \
-R"HTML(aiBtn = document.getElementById('stop-shuangtai');
+            var stopShuangTaiBtn = doc)HTML" \
+R"HTML(ument.getElementById('stop-shuangtai');
             if (stopShuangTaiBtn) {
                 stopShuangTaiBtn.addEventListener('click', window.stopShuangTai);
             }
@@ -5641,8 +5641,8 @@ R"HTML(aiBtn = document.getElementById('stop-shuangtai');
             }
             var horseCompetitionBtn = document.getElementById('one-key-horse-competition');
             if (horseCompetitionBtn) {
-                horseCompetitio)HTML" \
-R"HTML(nBtn.addEventListener('click', window.oneKeyHorseCompetition);
+                horseCompetitionBtn.addEve)HTML" \
+R"HTML(ntListener('click', window.oneKeyHorseCompetition);
             }
             var stopHorseCompetitionBtn = document.getElementById('stop-horse-competition');
             if (stopHorseCompetitionBtn) {
@@ -5665,8 +5665,8 @@ R"HTML(nBtn.addEventListener('click', window.oneKeyHorseCompetition);
             
             if (attr !== 'none') {
                 sortedItems.sort((a, b) => {
-                    const valA = (a.nativeList.fin)HTML" \
-R"HTML(d(n => n.nativeName === attr) || {nativeValue: 0}).nativeValue;
+                    const valA = (a.nativeList.find(n => n.na)HTML" \
+R"HTML(tiveName === attr) || {nativeValue: 0}).nativeValue;
                     const valB = (b.nativeList.find(n => n.nativeName === attr) || {nativeValue: 0}).nativeValue;
                     return order === 'desc' ? valB - valA : valA - valB;
                 });
@@ -5686,8 +5686,8 @@ R"HTML(d(n => n.nativeName === attr) || {nativeValue: 0}).nativeValue;
         if (togglePacketBtn) {
             togglePacketBtn.addEventListener('click', function() {
                 if (packetWindow.style.display === 'none' || packetWindow.style.display === '') {
-          )HTML" \
-R"HTML(          // 显示窗口
+                    /)HTML" \
+R"HTML(/ 显示窗口
                     packetWindow.style.display = 'block';
                     // 添加动画效果
                     setTimeout(function() {
@@ -5708,8 +5708,8 @@ R"HTML(          // 显示窗口
                         }
                     }, 10);
                     // 更改按钮文本
-)HTML" \
-R"HTML(                    togglePacketBtn.textContent = '关闭';
+           )HTML" \
+R"HTML(         togglePacketBtn.textContent = '关闭';
                 } else {
                     // 隐藏窗口
                     packetWindow.style.opacity = '0';
@@ -5733,9 +5733,9 @@ R"HTML(                    togglePacketBtn.textContent = '关闭';
         
         // 关闭封包窗口
         if (closePacketBtn) {
-            closePacketBtn.addEventListener('click', fu)HTML" \
-R"HTML(nction() {
-                packetWindow.style.opacity = '0';
+            closePacketBtn.addEventListener('click', function() {
+)HTML" \
+R"HTML(                packetWindow.style.opacity = '0';
                 // 添加动画效果
                 setTimeout(function() {
                     packetWindow.style.display = 'none';
@@ -5763,8 +5763,8 @@ R"HTML(nction() {
         // 删除选中封包
         if (deleteSelectedBtn) {
             deleteSelectedBtn.addEventListener('click', function() {
- )HTML" \
-R"HTML(               var pListItems = document.getElementById('packet-list-items');
+            )HTML" \
+R"HTML(    var pListItems = document.getElementById('packet-list-items');
                 if (pListItems) {
                     // 找到所有选中的封包项
                     var selectedItems = pListItems.querySelectorAll('.packet-item[style*="background"]');
@@ -5788,8 +5788,8 @@ R"HTML(               var pListItems = document.getElementById('packet-list-item
                     });
 
                     // 通知C++端删除封包
-                    if (window.chrome && window)HTML" \
-R"HTML(.chrome.webview && selectedIndices.length > 0) {
+                    if (window.chrome && window.chrome.web)HTML" \
+R"HTML(view && selectedIndices.length > 0) {
                         window.chrome.webview.postMessage({
                             type: 'delete_selected_packets',
                             indices: selectedIndices
@@ -5814,9 +5814,9 @@ R"HTML(.chrome.webview && selectedIndices.length > 0) {
                 var val = parseFloat(this.value).toFixed(1);
                 speedValue.textContent = val + 'X';
                 
-                // 缓动特效：这里可以添加一些UI上的视觉反馈，比如改变)HTML" \
-R"HTML(阴影或颜色深度
-                speedValue.style.transform = 'scale(1.1)';
+                // 缓动特效：这里可以添加一些UI上的视觉反馈，比如改变阴影或颜色深度
+   )HTML" \
+R"HTML(             speedValue.style.transform = 'scale(1.1)';
                 setTimeout(() => {
                     speedValue.style.transform = 'scale(1)';
                 }, 100);
@@ -5844,8 +5844,8 @@ R"HTML(阴影或颜色深度
         window.toggleBattleSixAutoBattle = function(enabled) {
             if (window.chrome && window.chrome.webview) {
                 window.chrome.webview.postMessage({
-         )HTML" \
-R"HTML(           type: 'battlesix_set_auto_battle',
+                    )HTML" \
+R"HTML(type: 'battlesix_set_auto_battle',
                     enabled: enabled
                 });
             }
@@ -5875,8 +5875,8 @@ R"HTML(           type: 'battlesix_set_auto_battle',
         var packetList = document.getElementById('packet-list');
         var packetHexInput = document.getElementById('packet-hex-input');
         var sendPacketBtn = document.getElementById('send-packet-btn');
-        var s)HTML" \
-R"HTML(tartInterceptBtn = document.getElementById('start-intercept');
+        var startInterce)HTML" \
+R"HTML(ptBtn = document.getElementById('start-intercept');
         var stopInterceptBtn = document.getElementById('stop-intercept');
         var interceptSendCb = document.getElementById('intercept-send');
         var interceptReceiveCb = document.getElementById('intercept-receive');
@@ -5894,8 +5894,8 @@ R"HTML(tartInterceptBtn = document.getElementById('start-intercept');
                 if (!clickedItem) return;
 
                 // 只改上一个选中行：旧实现遍历全部行逐个 remove class，行数一多就是 O(n)。
-                var previous = pListItems.querySelector('.)HTML" \
-R"HTML(packet-item.selected');
+                var previous = pListItems.querySelector('.packet-item)HTML" \
+R"HTML(.selected');
                 if (previous && previous !== clickedItem) {
                     previous.classList.remove('selected');
                 }
@@ -5919,8 +5919,8 @@ R"HTML(packet-item.selected');
                 var hexData = packetHexInput ? packetHexInput.value : '';
                 console.log('[Debug] 封包数据: ' + hexData);
                 if (!hexData.trim()) {
-                    window.updateHelpe)HTML" \
-R"HTML(rText('请输入要发送的封包数据');
+                    window.updateHelperText('请输入要)HTML" \
+R"HTML(发送的封包数据');
                     return;
                 }
                 // 发送postMessage通知C++端发送封包
@@ -5946,8 +5946,8 @@ R"HTML(rText('请输入要发送的封包数据');
                 var pListItems = document.getElementById('packet-list-items');
                 if (!pListItems) return;
                 
-                var selectedItems =)HTML" \
-R"HTML( pListItems.querySelectorAll('.packet-item.selected');
+                var selectedItems = pListItems)HTML" \
+R"HTML(.querySelectorAll('.packet-item.selected');
                 var indices = [];
                 selectedItems.forEach(function(item) {
                     // data-index 已经是 0 基下标，直接回传；
@@ -5973,8 +5973,8 @@ R"HTML( pListItems.querySelectorAll('.packet-item.selected');
                         indices: indices
                     });
                 }
-    )HTML" \
-R"HTML(        });
+            });)HTML" \
+R"HTML(
         }
 
         // 开始拦截按钮
@@ -6000,8 +6000,8 @@ R"HTML(        });
 
         // 停止拦截按钮
         if (stopInterceptBtn) {
-          )HTML" \
-R"HTML(  stopInterceptBtn.addEventListener('click', function() {
+            stopInter)HTML" \
+R"HTML(ceptBtn.addEventListener('click', function() {
                 // 发送postMessage通知C++端停止拦截
                 if (window.chrome && window.chrome.webview) {
                     window.chrome.webview.postMessage('stop_intercept');
@@ -6023,8 +6023,8 @@ R"HTML(  stopInterceptBtn.addEventListener('click', function() {
         // 拦截类型复选框
         if (interceptSendCb && interceptReceiveCb) {
             interceptSendCb.addEventListener('change', function() {
-      )HTML" \
-R"HTML(          updateInterceptType();
+                u)HTML" \
+R"HTML(pdateInterceptType();
             });
 
             interceptReceiveCb.addEventListener('change', function() {
@@ -6054,8 +6054,8 @@ R"HTML(          updateInterceptType();
                     pListItems.innerHTML = '';
                 }
                 
-      )HTML" \
-R"HTML(          // 清空编辑框
+                /)HTML" \
+R"HTML(/ 清空编辑框
                 if (packetHexInput) {
                     packetHexInput.value = '';
                 }
@@ -6081,9 +6081,9 @@ R"HTML(          // 清空编辑框
                     var packetCount = packetListItems ? packetListItems.children.length : 0;
                     countElement.textContent = packetCount;
                 }
-         )HTML" \
-R"HTML(   }
-        };
+            }
+      )HTML" \
+R"HTML(  };
 
         // ==================== 劫持功能实现 ====================
         var hijackEnabledCb = document.getElementById('hijack-enabled');
@@ -6101,8 +6101,8 @@ R"HTML(   }
             var isRecv = hijackRecvCb ? hijackRecvCb.checked : true;
             var hijackType = hijackTypeSelect ? hijackTypeSelect.value : 'block';
 
-            // 如果没有检测文本)HTML" \
-R"HTML(，则清空劫持规则（以前是直接 return，
+            // 如果没有检测文本，则清空劫持规则（以前)HTML" \
+R"HTML(是直接 return，
             // 规则会一直留在后台，删掉内容等于没删）
             if (!pattern) {
                 if (window.chrome && window.chrome.webview) {
@@ -6130,8 +6130,8 @@ R"HTML(，则清空劫持规则（以前是直接 return，
             // 发送劫持规则
             if (window.chrome && window.chrome.webview) {
                 window.chrome.webview.postMessage({
-                 )HTML" \
-R"HTML(   type: 'add_hijack_rule',
+                    type: 'a)HTML" \
+R"HTML(dd_hijack_rule',
                     rule: {
                         isSend: isSend,
                         isRecv: isRecv,
@@ -6163,8 +6163,8 @@ R"HTML(   type: 'add_hijack_rule',
 
         // 为劫持类型选择框添加 change 事件监听器
         if (hijackTypeSelect) {
-            hijackTypeSelect.addEventListener('c)HTML" \
-R"HTML(hange', sendHijackSettings);
+            hijackTypeSelect.addEventListener('change', sen)HTML" \
+R"HTML(dHijackSettings);
         }
 
         // ==================== 保存/载入封包功能实现 ====================
@@ -6190,8 +6190,8 @@ R"HTML(hange', sendHijackSettings);
                 if (window.chrome && window.chrome.webview) {
                     // 直接通知C++端打开载入对话框
                     window.chrome.webview.postMessage({
-                        typ)HTML" \
-R"HTML(e: 'load_packet_list'
+                        type: 'load_pa)HTML" \
+R"HTML(cket_list'
                     });
                 }
             });
@@ -6218,8 +6218,8 @@ R"HTML(e: 'load_packet_list'
         }
 
         // 停止发送封包
-        var stopSendBtn = document.getElementById)HTML" \
-R"HTML(('stop-send');
+        var stopSendBtn = document.getElementById('stop-send)HTML" \
+R"HTML(');
         if (stopSendBtn) {
             stopSendBtn.addEventListener('click', function() {
                 // 通知C++端停止发送
@@ -6243,8 +6243,8 @@ R"HTML(('stop-send');
         // 初始页面加载时，触发第一个标签页的动画
         window.onload = function() {
             console.log('[UI] Page loaded, checking window functions...');
-            console.log('[UI] window.updateBattleUI:', typeof windo)HTML" \
-R"HTML(w.updateBattleUI);
+            console.log('[UI] window.updateBattleUI:', typeof window.updateBat)HTML" \
+R"HTML(tleUI);
             console.log('[UI] window.addBattleData:', typeof window.addBattleData);
             
             var activeTab = document.querySelector('.tab-content.active');
@@ -6272,8 +6272,8 @@ R"HTML(w.updateBattleUI);
             let text = String(name).replace(/\s+/g, '');
             const m = text.match(/^(攻击力|防御力|命中率|攻击|防御|速度|命中|暴击|法术|抗性|体力)(提升|下降|降低)(\d+)?级?/);
             if (m) {
-            )HTML" \
-R"HTML(    const label = BUF_STAT_LABELS[m[1]] || m[1];
+                const l)HTML" \
+R"HTML(abel = BUF_STAT_LABELS[m[1]] || m[1];
                 const arrow = m[2] === '提升' ? '↑' : '↓';
                 const lv = m[3] ? Number(m[3]) : 0;
                 // 属性增减状态在游戏里固定是 1~6 级，超出范围一律视为异常值，不显示数字。
@@ -6301,10 +6301,10 @@ R"HTML(    const label = BUF_STAT_LABELS[m[1]] || m[1];
         if (!bufArr || bufArr.length === 0) {
         container.classList.remove('has-bufs');
         return;
-)HTML" \
-R"HTML(        }
+        }
 
-        // 用于去重的 Map：key = bufId, value = buf 对象
+)HTML" \
+R"HTML(        // 用于去重的 Map：key = bufId, value = buf 对象
         const bufMap = new Map();
 
         // 首先处理去重：同类型 Buff 只保留最新的
@@ -6340,8 +6340,8 @@ R"HTML(        }
         });
 
         // 有状态才展开这一行（CSS 里高度 0 -> 17px），避免空白挤占技能区
-   )HTML" \
-R"HTML(     container.classList.toggle('has-bufs', bufMap.size > 0);
+        contai)HTML" \
+R"HTML(ner.classList.toggle('has-bufs', bufMap.size > 0);
 
         // 渲染去重后的 Buff
         bufMap.forEach(buf => {
@@ -6364,8 +6364,8 @@ R"HTML(     container.classList.toggle('has-bufs', bufMap.size > 0);
 
         // 减益关键词
         const debuffKeywords = ['灼烧', '中毒', '流血', '麻痹', '冰冻', '睡眠', '混乱', '恐惧', '诅咒', '虚弱', '减速', '降低'];
-        const isDebuff = d)HTML" \
-R"HTML(ebuffKeywords.some(kw => buf.name && buf.name.includes(kw));
+        const isDebuff = debuffKeywor)HTML" \
+R"HTML(ds.some(kw => buf.name && buf.name.includes(kw));
 
         // 设置样式
         if (isDebuff) {
@@ -6391,10 +6391,10 @@ R"HTML(ebuffKeywords.some(kw => buf.name && buf.name.includes(kw));
 
         // 简化显示名称
         const displayText = simplifyBufName(buf.name, buf.round);
-        tag.textContent = displayT)HTML" \
-R"HTML(ext;
+        tag.textContent = displayText;
 
-        // 构建 tooltip 内容（显示完整信息）
+     )HTML" \
+R"HTML(   // 构建 tooltip 内容（显示完整信息）
         // 构建 tooltip 纯文本：不再拼 HTML，避免 buf.name 里的标记被注入 DOM。
         const tipLines = [];
         if (buf.name) tipLines.push(String(buf.name));
@@ -6418,8 +6418,8 @@ R"HTML(ext;
         tag.addEventListener('mouseenter', function(e) {
         showBufTooltip(e, this);
         });
- )HTML" \
-R"HTML(       tag.addEventListener('mouseleave', function() {
+        tag.)HTML" \
+R"HTML(addEventListener('mouseleave', function() {
         hideBufTooltip();
         });
         }
@@ -6449,9 +6449,9 @@ R"HTML(       tag.addEventListener('mouseleave', function() {
         console.log('✓ 显示滚动条');
         } else {
         container.style.overflowX = 'hidden';
-        container.classList.remove('overflow-)HTML" \
-R"HTML(auto');
-        console.log('✓ 隐藏滚动条');
+        container.classList.remove('overflow-auto');
+   )HTML" \
+R"HTML(     console.log('✓ 隐藏滚动条');
         }
         }, 10);  // 延迟10ms确保DOM渲染完成
         }
@@ -6488,9 +6488,9 @@ R"HTML(auto');
 
         // 定位
         const rect = element.getBoundingClientRect();
-        let left = rect.l)HTML" \
-R"HTML(eft;
-        let top = rect.bottom + 4;
+        let left = rect.left;
+      )HTML" \
+R"HTML(  let top = rect.bottom + 4;
 
         // 防止超出屏幕
         if (left + tooltip.offsetWidth > window.innerWidth) {
@@ -6522,8 +6522,8 @@ R"HTML(eft;
         */
         function resolveActiveIndex(pets, index) {
         if (!Array.isArray(pets) || pets.length === 0) return -1;
-        if (typeof index === 'number' && index >= 0 && index < pets.leng)HTML" \
-R"HTML(th) return index;
+        if (typeof index === 'number' && index >= 0 && index < pets.length) return )HTML" \
+R"HTML(index;
         for (let i = 0; i < pets.length; i++) {
         const pet = pets[i];
         if (pet && !pet.placeholder && pet.state === 1) return i;
@@ -6547,8 +6547,8 @@ R"HTML(th) return index;
         const name = document.getElementById(prefix + '-name');
         if (name) name.textContent = '未知';
         const skillList = document.getElementById(prefix + '-skill-list');
-        if (skillList) skillList.innerHTML = '<div class="flat-empty")HTML" \
-R"HTML(>暂无技能数据</div>';
+        if (skillList) skillList.innerHTML = '<div class="flat-empty">暂无技能数据</di)HTML" \
+R"HTML(v>';
         const select = document.getElementById(prefix + '-pet-select');
         if (select) select.innerHTML = '<option value="0">' + defaultOptionText + '</option>';
         const bufList = document.getElementById(prefix + '-buf-list');
@@ -6576,8 +6576,8 @@ R"HTML(>暂无技能数据</div>';
         name: battleText(p.name),
         hp: battleInt(p.hp, 0),
         maxHp: battleInt(p.maxHp, 0),
-        state)HTML" \
-R"HTML(: battleInt(p.state, 0),
+        state: battleInt)HTML" \
+R"HTML((p.state, 0),
         placeholder: !!p.placeholder,
         skills: (Array.isArray(p.skills) ? p.skills : [])
         .filter(s => s && typeof s === 'object')
@@ -6606,8 +6606,8 @@ R"HTML(: battleInt(p.state, 0),
         const data = (raw && typeof raw === 'object') ? raw : {};
         return {
         active: data.active !== false,
-        sessionId: battleI)HTML" \
-R"HTML(nt(data.sessionId, 0),
+        sessionId: battleInt(data.ses)HTML" \
+R"HTML(sionId, 0),
         myPets: normalizeBattlePets(data.myPets),
         otherPets: normalizeBattlePets(data.otherPets),
         myActiveIndex: battleInt(data.myActiveIndex, -1),
@@ -6633,8 +6633,8 @@ R"HTML(nt(data.sessionId, 0),
         return;
         }
         skills.forEach(skill => {
-        )HTML" \
-R"HTML(const row = document.createElement('div');
+        const row =)HTML" \
+R"HTML( document.createElement('div');
         row.className = 'skill-row';
         const name = document.createElement('div');
         name.textContent = skill.name || ('技能' + skill.id);
@@ -6660,8 +6660,8 @@ R"HTML(const row = document.createElement('div');
         const option = document.createElement('option');
         option.value = String(i);
         option.textContent = pet.name || ('妖怪' + pet.spiritId);
-        if (i === index) option.sel)HTML" \
-R"HTML(ected = true;
+        if (i === index) option.selected = tru)HTML" \
+R"HTML(e;
         select.appendChild(option);
         });
         select.value = String(index);
@@ -6682,8 +6682,8 @@ R"HTML(ected = true;
         if (name) name.textContent = active.name || ('妖怪' + active.spiritId);
         renderBattleSkillList(document.getElementById(prefix + '-skill-list'), pets, idx);
         const bufList = document.getElementById(prefix + '-buf-list');
-        if (bufList) re)HTML" \
-R"HTML(nderBufList(active.bufArr, bufList);
+        if (bufList) renderBufList)HTML" \
+R"HTML((active.bufArr, bufList);
         renderBattlePetSelect(document.getElementById(prefix + '-pet-select'), pets, idx, defaultText);
         }
 
@@ -6708,8 +6708,8 @@ R"HTML(nderBufList(active.bufArr, bufList);
         console.warn('[Battle] 忽略旧会话清空', sid, window._battleSessionId);
         return;
         }
-        if (sid > 0) window._battleSessionId = Math.max(window)HTML" \
-R"HTML(._battleSessionId, sid);
+        if (sid > 0) window._battleSessionId = Math.max(window._battleSes)HTML" \
+R"HTML(sionId, sid);
         window._battleData = null;
         clearBattleSide('my', '妖怪1');
         clearBattleSide('other', '敌方妖怪1');
@@ -6739,10 +6739,10 @@ R"HTML(._battleSessionId, sid);
         window._battleData = data;
         renderBattleSide('my', data.myPets, data.myActiveIndex, '妖怪1');
         renderBattleSide('other', data.otherPets, data.otherActiveIndex, '敌方妖怪1');
-   )HTML" \
-R"HTML(     };
+        };
 
-        (function() {
+  )HTML" \
+R"HTML(      (function() {
         var mySelectEl = document.getElementById('my-pet-select');
         if (mySelectEl) {
         mySelectEl.addEventListener('change', function() {
@@ -6764,8 +6764,8 @@ R"HTML(     };
         var idx = parseInt(this.value, 10);
         if (isNaN(idx)) idx = 0;
         if (idx < 0) idx = 0;
-        if (idx >= d.otherPets.length) idx = d.otherPets.)HTML" \
-R"HTML(length - 1;
+        if (idx >= d.otherPets.length) idx = d.otherPets.length - 1;)HTML" \
+R"HTML(
         d.otherActiveIndex = idx;
         window.updateBattleUI(d);
         });
@@ -6798,8 +6798,8 @@ R"HTML(length - 1;
          */
         window.updateMonsterUI = function(data) {
             try {
-                const monsterData = typeof data === 'string' ? J)HTML" \
-R"HTML(SON.parse(data) : data;
+                const monsterData = typeof data === 'string' ? JSON.parse(d)HTML" \
+R"HTML(ata) : data;
                 window.currentMonsterData = monsterData;
                 window.renderMonsterList(monsterData.monsters || []);
             } catch (e) {
@@ -6825,9 +6825,9 @@ R"HTML(SON.parse(data) : data;
             
             if (countElement) countElement.textContent = monsters.length;
             
-            monsters.forEach((monster, index)HTML" \
-R"HTML() => {
-                                const row = document.createElement('div');
+            monsters.forEach((monster, index) => {
+    )HTML" \
+R"HTML(                            const row = document.createElement('div');
                 row.className = 'mb-row' + (window.selectedMonsterIndex === index ? ' is-selected' : '');
                 row.onclick = () => window.selectMonster(index);
                 
@@ -6845,8 +6845,8 @@ R"HTML() => {
                 // 格式化技能列表 - 显示所有技能，用/分隔
                 let skillNames = '';
                 if (monster.skills && monster.skills.length > 0) {
-                    skillNames = monster.s)HTML" \
-R"HTML(kills.map(s => s.name || ('技能' + s.id)).join(' / ');
+                    skillNames = monster.skills.map(s)HTML" \
+R"HTML( => s.name || ('技能' + s.id)).join(' / ');
                 } else {
                     skillNames = '无';
                 }
@@ -6862,8 +6862,8 @@ R"HTML(kills.map(s => s.name || ('技能' + s.id)).join(' / ');
                     '妖': '#7b1fa2', '魔': '#4a148c', '毒': '#558b2f', '圣': '#b8860b', '翼': '#4f86c6',
                     '雷': '#c9a227', '幻': '#ab47bc', '怪': '#616161', '风': '#00838f', '灵': '#00897b'
                 };
-                const typeColor = elemColor[mo)HTML" \
-R"HTML(nster.typeName] || 'var(--color-text-primary)';
+                const typeColor = elemColor[monster.typeN)HTML" \
+R"HTML(ame] || 'var(--color-text-primary)';
                 
                 // 简化资质名称显示（取前2字）
                 const shortAptitude = aptitudeName.length > 2 ? aptitudeName.substring(0, 2) : aptitudeName;
@@ -6878,9 +6878,9 @@ R"HTML(nster.typeName] || 'var(--color-text-primary)';
                     const mag = monster.geniusList[2].value;     // 法术
                     const res = monster.geniusList[3].value;     // 抗性
                     const spd = monster.geniusList[5].value;     // 速度
-                    aptitudeDisplay = `${shortAptitude} 体${hp}/攻${atk}/防${def}/法${mag}/抗${res}/速${spd})HTML" \
-R"HTML(`;
-                }
+                    aptitudeDisplay = `${shortAptitude} 体${hp}/攻${atk}/防${def}/法${mag}/抗${res}/速${spd}`;
+        )HTML" \
+R"HTML(        }
                 
                 row.innerHTML = `
                     <span style="text-align: center; color: var(--color-text-tertiary); font-variant-numeric: tabular-nums;">${index + 1}</span>
@@ -6890,8 +6890,8 @@ R"HTML(`;
                     <span style="text-align: center;">${monster.level || 1}</span>
                     <span style="text-align: center; color: #d13438; font-variant-numeric: tabular-nums;">${monster.hp || 0}</span>
                     <span style="text-align: center; color: ${typeColor}; font-weight: 500;">${monster.typeName || '未知'}</span>
-                    <span style="text-align: center; color: #8e44ad;">$)HTML" \
-R"HTML({geniusName}</span>
+                    <span style="text-align: center; color: #8e44ad;">${geniusName)HTML" \
+R"HTML(}</span>
                     <span style="text-align: center; color: #c26a00; font-size: 8px;" title="${aptitudeName}">${aptitudeDisplay}</span>
                     <span style="color: var(--color-text-secondary); padding-left: 2px;" title="${skillNames}">${skillNames}</span>
                 `;
@@ -6917,8 +6917,8 @@ R"HTML({geniusName}</span>
             const detailContainer = document.getElementById('monster-detail');
             if (!detailContainer) return;
             
-            const geniusName = monst)HTML" \
-R"HTML(er.geniusName || geniusNames[monster.geniusType] || '平衡';
+            const geniusName = monster.geniusNa)HTML" \
+R"HTML(me || geniusNames[monster.geniusType] || '平衡';
             const aptitudeName = monster.aptitudeName || '未知';
             const isFirst = monster.isfirst === 1;
             
@@ -6940,8 +6940,8 @@ R"HTML(er.geniusName || geniusNames[monster.geniusType] || '平衡';
             let symmHtml = '';
             if (monster.symmList && monster.symmList.length > 0) {
                 monster.symmList.forEach(symm => {
-                    symmHtml += `<spa)HTML" \
-R"HTML(n class="mb-chip">${symm.name || ('灵玉' + symm.id)}</span>`;
+                    symmHtml += `<span class="mb)HTML" \
+R"HTML(-chip">${symm.name || ('灵玉' + symm.id)}</span>`;
                 });
             } else {
                 symmHtml = '<span style="color: var(--color-text-tertiary);">无</span>';
@@ -6954,8 +6954,8 @@ R"HTML(n class="mb-chip">${symm.name || ('灵玉' + symm.id)}</span>`;
                     ${isFirst ? '<span class="badge badge-success" style="padding: 0 4px; font-size: 8px;">首发</span>' : ''}
                     <span style="margin-left: auto; flex: none; font-size: 8.5px; color: var(--color-text-tertiary);">Lv${monster.level || 1}</span>
                 </div>
-      )HTML" \
-R"HTML(          <div style="display: flex; gap: 4px; font-size: 8.5px; color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden;">
+                <)HTML" \
+R"HTML(div style="display: flex; gap: 4px; font-size: 8.5px; color: var(--color-text-tertiary); white-space: nowrap; overflow: hidden;">
                     <span style="overflow: hidden; text-overflow: ellipsis;">${monster.typeName || '未知'} · ${sexName} · ${geniusName} · ${aptitudeName}</span>
                     <span style="margin-left: auto; flex: none; font-variant-numeric: tabular-nums;">经验 ${expPct}%</span>
                 </div>
@@ -6966,8 +6966,8 @@ R"HTML(          <div style="display: flex; gap: 4px; font-size: 8.5px; color: v
                 <div class="mb-sec">基础属性</div>
                 <div class="mb-kv three">
                     <div><span class="bp-k">血量</span><span class="bp-v" style="color: #d13438;">${monster.hp || 0}</span></div>
-                    <div><span class="bp-k">攻击</span><span class="bp-v" style="color: #c26a00;">${mon)HTML" \
-R"HTML(ster.attack || 0}</span></div>
+                    <div><span class="bp-k">攻击</span><span class="bp-v" style="color: #c26a00;">${monster.attack)HTML" \
+R"HTML( || 0}</span></div>
                     <div><span class="bp-k">防御</span><span class="bp-v" style="color: #2f6fb5;">${monster.defence || 0}</span></div>
                     <div><span class="bp-k">法术</span><span class="bp-v" style="color: #8e44ad;">${monster.magic || 0}</span></div>
                     <div><span class="bp-k">抗性</span><span class="bp-v" style="color: #12876f;">${monster.resistance || 0}</span></div>
@@ -6980,8 +6980,8 @@ R"HTML(ster.attack || 0}</span></div>
                     ${(() => {
                         if (!monster.geniusList || monster.geniusList.length === 0) return '<div style="color: var(--color-text-tertiary);">无资质数据</div>';
                         const starColors = ['', '#9e9e9e', '#4caf50', '#2196f3', '#9c27b0', '#ff9800'];
-                   )HTML" \
-R"HTML(     // geniusList顺序：攻击[0]/防御[1]/法术[2]/抗性[3]/体力[4]/速度[5]
+                        // gen)HTML" \
+R"HTML(iusList顺序：攻击[0]/防御[1]/法术[2]/抗性[3]/体力[4]/速度[5]
                         // 显示顺序：体力/攻击/防御/法术/抗性/速度
                         const displayOrder = [4, 0, 1, 2, 3, 5];
                         return displayOrder.map(idx => {
@@ -6997,10 +6997,10 @@ R"HTML(     // geniusList顺序：攻击[0]/防御[1]/法术[2]/抗性[3]/体力
                 </div>
 
                 <div class="mb-sec">技能 <span style="margin-left: auto;">${monster.skills ? monster.skills.length : 0} 个</span></div>
-                ${sk)HTML" \
-R"HTML(illsHtml}
+                ${skillsHtml}
 
-                <div class="mb-sec">灵玉 <span style="margin-left: auto;">${monster.symmList ? monster.symmList.length : 0} 个</span></div>
+)HTML" \
+R"HTML(                <div class="mb-sec">灵玉 <span style="margin-left: auto;">${monster.symmList ? monster.symmList.length : 0} 个</span></div>
                 <div style="display: flex; flex-wrap: wrap;">${symmHtml}</div>
             `;        };
 
@@ -7026,9 +7026,9 @@ R"HTML(illsHtml}
          */
         window.refreshPackItems = function() {
             if (window.chrome && window.chrome.webview) {
-                window.chrome.webview.pos)HTML" \
-R"HTML(tMessage({
-                    type: 'refresh_pack_items'
+                window.chrome.webview.postMessage({
+)HTML" \
+R"HTML(                    type: 'refresh_pack_items'
                 });
                 window.updateHelperText('正在刷新背包...');
             }
@@ -7058,9 +7058,9 @@ R"HTML(tMessage({
          * 选择道具
          * @param {number} itemId - 道具ID
          * @param {string} itemName - 道具名称
-         * @param {number} value)HTML" \
-R"HTML( - 道具效果值
-         * @param {string} type - 道具类型 ('hp' 或 'mp')
+         * @param {number} value - 道具效果值
+  )HTML" \
+R"HTML(       * @param {string} type - 道具类型 ('hp' 或 'mp')
          */
         window.selectItem = function(itemId, itemName, value, type) {
             window.selectedItemId = itemId;
@@ -7080,8 +7080,8 @@ R"HTML( - 道具效果值
             const hintEl = document.getElementById('selected-item-hint');
             if (hintEl) {
                 hintEl.innerHTML = '<span style="color: var(--color-primary);">✓</span> ' + itemName +
-                    ' <span s)HTML" \
-R"HTML(tyle="color: ' + valueColor + ';">+' + value + typeText + '</span>';
+                    ' <span style="color)HTML" \
+R"HTML(: ' + valueColor + ';">+' + value + typeText + '</span>';
             }
 
             window.updateHelperText('已选择: ' + itemName + ' (效果: +' + value + typeText + ')');
@@ -7111,9 +7111,9 @@ R"HTML(tyle="color: ' + valueColor + ';">+' + value + typeText + '</span>';
 
         /**
          * 使用选中的道具（战斗中）
-  )HTML" \
-R"HTML(       */
-        window.useSelectedItem = function() {
+         */
+ )HTML" \
+R"HTML(       window.useSelectedItem = function() {
             if (!window.selectedItemId) {
                 window.updateHelperText('请先选择要使用的道具');
                 return;
@@ -7140,8 +7140,8 @@ R"HTML(       */
          * 初始化BOSS列表（从C++调用）
          * @param {Object|string} data - BOSS数据对象或JSON字符串
          */
-        win)HTML" \
-R"HTML(dow.initBossList = function(data) {
+        window.initBos)HTML" \
+R"HTML(sList = function(data) {
             try {
                 const bossData = typeof data === 'string' ? JSON.parse(data) : data;
                 // 支持数组格式或对象格式
@@ -7172,9 +7172,9 @@ R"HTML(dow.initBossList = function(data) {
             select.innerHTML = '';
 
             // 添加默认选项
-            const defaultOption = document.createElement('o)HTML" \
-R"HTML(ption');
-            defaultOption.value = '0';
+            const defaultOption = document.createElement('option');
+  )HTML" \
+R"HTML(          defaultOption.value = '0';
             defaultOption.textContent = '-- 请选择BOSS --';
             select.appendChild(defaultOption);
 
@@ -7201,9 +7201,9 @@ R"HTML(ption');
 
             const searchInput = document.getElementById('boss-search-input');
             const select = document.getElementById('boss-select');
-            if (!searchInput || !selec)HTML" \
-R"HTML(t) return;
-
+            if (!searchInput || !select) return;
+)HTML" \
+R"HTML(
             const keyword = searchInput.value.toLowerCase().trim();
             const currentValue = select.value;
 
@@ -7231,8 +7231,8 @@ R"HTML(t) return;
                 select.appendChild(option);
             });
 
-        )HTML" \
-R"HTML(    // 尝试恢复之前选中的值
+            // 尝试恢复)HTML" \
+R"HTML(之前选中的值
             if (currentValue && select.querySelector(`option[value="${currentValue}"]`)) {
                 select.value = currentValue;
             }
@@ -7262,9 +7262,9 @@ R"HTML(    // 尝试恢复之前选中的值
                 // 设置标志位，防止清空搜索框时触发过滤
                 isSelectingBoss = true;
 
-                // 清空搜索框，显示所有BOSS列表，避)HTML" \
-R"HTML(免选中的BOSS消失
-                const searchInput = document.getElementById('boss-search-input');
+                // 清空搜索框，显示所有BOSS列表，避免选中的BOSS消失
+)HTML" \
+R"HTML(                const searchInput = document.getElementById('boss-search-input');
                 if (searchInput) {
                     searchInput.value = '';
                 }
@@ -7286,8 +7286,8 @@ R"HTML(免选中的BOSS消失
                         option.value = b.id;
                         option.textContent = `${b.name} (ID: ${b.id})`;
                         select.appendChild(option);
-          )HTML" \
-R"HTML(          });
+                    })HTML" \
+R"HTML();
 
                     // 设置选中的值
                     select.value = bossIdNum;
@@ -7319,8 +7319,8 @@ R"HTML(          });
                 
                 if (window.updateHelperText) {
                     const boss = window.bossList.find(b => b.id === window.selectedBossId);
-                    win)HTML" \
-R"HTML(dow.updateHelperText(`正在进入BOSS战斗: ${boss ? boss.name : window.selectedBossId}`);
+                    window.updateH)HTML" \
+R"HTML(elperText(`正在进入BOSS战斗: ${boss ? boss.name : window.selectedBossId}`);
                 }
             }
         };
@@ -7344,9 +7344,9 @@ R"HTML(dow.updateHelperText(`正在进入BOSS战斗: ${boss ? boss.name : window
             if (window.chrome && window.chrome.webview) {
                 window.chrome.webview.postMessage({ type: 'update-dialog-show' });
             }
-)HTML" \
-R"HTML(
-            // 设置更新内容
+
+          )HTML" \
+R"HTML(  // 设置更新内容
             announcement.textContent = updateInfo.announcement || '';
             content.textContent = updateInfo.updateContent || '';
 
@@ -7377,8 +7377,8 @@ R"HTML(
                 overlay.classList.remove('show');
             }
             // 恢复IE浏览框显示
-            if (window.c)HTML" \
-R"HTML(hrome && window.chrome.webview) {
+            if (window.chrome && wi)HTML" \
+R"HTML(ndow.chrome.webview) {
                 window.chrome.webview.postMessage({ type: 'update-dialog-hide' });
             }
         }
@@ -7406,9 +7406,9 @@ R"HTML(hrome && window.chrome.webview) {
             input.value = '';
 
             // 绑定确定按钮事件
-            confirmBtn.onclick = functi)HTML" \
-R"HTML(on() {
-                const key = input.value.trim();
+            confirmBtn.onclick = function() {
+    )HTML" \
+R"HTML(            const key = input.value.trim();
                 if (key) {
                     if (window.chrome && window.chrome.webview) {
                         window.chrome.webview.postMessage({
@@ -7441,8 +7441,8 @@ R"HTML(on() {
                 overlay.classList.remove('show');
             }
             // 恢复IE浏览框显示
-            if (window.chrome && window.chrome)HTML" \
-R"HTML(.webview) {
+            if (window.chrome && window.chrome.webview) {)HTML" \
+R"HTML(
                 window.chrome.webview.postMessage({ type: 'key-login-dialog-hide' });
             }
         }
@@ -7469,8 +7469,8 @@ R"HTML(.webview) {
         
         function stopDungeonJump() {
             updateDungeonStatus('停止副本跳层', 'info');
- )HTML" \
-R"HTML(           
+            )HTML" \
+R"HTML(
             if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
                 window.chrome.webview.postMessage({
                     type: 'dungeon_jump_stop'
@@ -7497,10 +7497,10 @@ R"HTML(
         // 接收C++发送的副本状态更新
         window.updateDungeonJumpStatus = function(text) {
             updateDungeonStatus(text, 'info');
-      )HTML" \
-R"HTML(  };
+        };
 
-        // ============================================
+     )HTML" \
+R"HTML(   // ============================================
         // 精魄赠送系统功能
         // ============================================
         
@@ -7533,8 +7533,8 @@ R"HTML(  };
             return spirit.characterName || (spirit.character > 0 ? ('性格' + spirit.character) : '未知性格');
         }
 
-        function form)HTML" \
-R"HTML(atSpiritDate(ts) {
+        function formatSpiritDat)HTML" \
+R"HTML(e(ts) {
             if (!ts) {
                 return '未知时间';
             }
@@ -7561,9 +7561,9 @@ R"HTML(atSpiritDate(ts) {
             return getSpiritDisplayName(spirit) + '｜' +
                 getSpiritTypeName(spirit.eggType) + '｜' +
                 (spirit.elemName || '未知系别') + '｜' +
-                getSpiritCharacterName(spirit)HTML" \
-R"HTML() + '｜' +
-                formatSpiritDate(spirit.bornTime) + '｜' +
+                getSpiritCharacterName(spirit) + '｜' +
+ )HTML" \
+R"HTML(               formatSpiritDate(spirit.bornTime) + '｜' +
                 getSpiritSkillSummary(spirit);
         }
 
@@ -7588,8 +7588,8 @@ R"HTML() + '｜' +
                 titleEl.textContent = title || '记录面板';
             }
             if (panel) {
-       )HTML" \
-R"HTML(         panel.textContent = text || '暂无记录';
+                pa)HTML" \
+R"HTML(nel.textContent = text || '暂无记录';
                 panel.scrollTop = 0;
             }
         }
@@ -7621,8 +7621,8 @@ R"HTML(         panel.textContent = text || '暂无记录';
         }
         
         // 获取精魄列表
-    )HTML" \
-R"HTML(    function getSpiritList() {
+        functio)HTML" \
+R"HTML(n getSpiritList() {
             updateSpiritStatus('正在获取精魄列表...', 'info');
             requestSpiritList();
         }
@@ -7645,8 +7645,8 @@ R"HTML(    function getSpiritList() {
             }
 
             if (spiritState.selectedSpirit) {
-                document.getElementById('spirit-selected').textContent = getSpiritSelectedSummary(spiritS)HTML" \
-R"HTML(tate.selectedSpirit);
+                document.getElementById('spirit-selected').textContent = getSpiritSelectedSummary(spiritState.select)HTML" \
+R"HTML(edSpirit);
             }
             
             let html = '<div class="spirit-list-grid">';
@@ -7658,8 +7658,8 @@ R"HTML(tate.selectedSpirit);
                         '<span class="spirit-item-tag">#' + spirit.eggId + '</span>' +
                         '<div class="spirit-item-chips">' +
                             '<span class="spirit-mini-chip">' + escapeSpiritHtml(getSpiritTypeName(spirit.eggType)) + '</span>' +
-                            '<span class="spirit-mini-chip">' + escap)HTML" \
-R"HTML(eSpiritHtml(spirit.elemName || '未知系别') + '</span>' +
+                            '<span class="spirit-mini-chip">' + escapeSpiritHtml)HTML" \
+R"HTML((spirit.elemName || '未知系别') + '</span>' +
                             '<span class="spirit-mini-chip">' + escapeSpiritHtml(getSpiritCharacterName(spirit)) + '</span>' +
                         '</div>' +
                     '</div>' +
@@ -7684,8 +7684,8 @@ R"HTML(eSpiritHtml(spirit.elemName || '未知系别') + '</span>' +
             const friendIdInput = document.getElementById('spirit-friend-id');
             const friendId = friendIdInput ? friendIdInput.value.trim() : '';
             
-   )HTML" \
-R"HTML(         if (!friendId) {
+            if)HTML" \
+R"HTML( (!friendId) {
                 updateSpiritStatus('请输入对方卡布号', 'error');
                 return;
             }
@@ -7714,8 +7714,8 @@ R"HTML(         if (!friendId) {
             updateSpiritStatus('正在验证玩家信息...', 'info');
             if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
                 window.chrome.webview.postMessage({
-                    type:)HTML" \
-R"HTML( 'spiritCollect',
+                    type: 'spiritCol)HTML" \
+R"HTML(lect',
                     action: 'verifyPlayer',
                     friendId: parseInt(friendId)
                 });
@@ -7740,9 +7740,9 @@ R"HTML( 'spiritCollect',
         function updateSpiritStatus(text, type) {
             const statusEl = document.getElementById('spirit-status');
             if (statusEl) {
-                statusEl.textContent = text;)HTML" \
-R"HTML(
-                statusEl.style.color = type === 'error' ? '#c62828' : type === 'success' ? '#2e7d32' : 'var(--color-text-tertiary)';
+                statusEl.textContent = text;
+          )HTML" \
+R"HTML(      statusEl.style.color = type === 'error' ? '#c62828' : type === 'success' ? '#2e7d32' : 'var(--color-text-tertiary)';
             }
         }
 
@@ -7763,8 +7763,8 @@ R"HTML(
             const confirmBtn = document.getElementById('spirit-confirm-accept');
             const cancelBtn = document.getElementById('spirit-confirm-cancel');
 
-            if (!overlay ||)HTML" \
-R"HTML( !messageEl || !confirmBtn || !cancelBtn || !spiritState.selectedSpirit) {
+            if (!overlay || !messageEl)HTML" \
+R"HTML( || !confirmBtn || !cancelBtn || !spiritState.selectedSpirit) {
                 updateSpiritStatus('确认弹窗初始化失败，请稍后重试', 'error');
                 return;
             }
@@ -7788,9 +7788,9 @@ R"HTML( !messageEl || !confirmBtn || !cancelBtn || !spiritState.selectedSpirit) 
             };
             overlay.onclick = function(event) {
                 if (event.target === overlay) {
-                    hideSpiritConfirmD)HTML" \
-R"HTML(ialog();
-                    updateSpiritStatus('已取消赠送', 'info');
+                    hideSpiritConfirmDialog();
+  )HTML" \
+R"HTML(                  updateSpiritStatus('已取消赠送', 'info');
                 }
             };
 
@@ -7816,8 +7816,8 @@ R"HTML(ialog();
                 }
             };
 
-            updateSpiritStatus('玩家验证成功，)HTML" \
-R"HTML(请确认赠送对象', 'info');
+            updateSpiritStatus('玩家验证成功，请确认赠送对象', ')HTML" \
+R"HTML(info');
             overlay.classList.add('show');
         }
         
@@ -7837,8 +7837,8 @@ R"HTML(请确认赠送对象', 'info');
                     updateSpiritStatus('已获取 ' + spiritState.spiritList.length + ' 个精魄', 'success');
                     break;
                 case 'confirm':
-                    const friendIdInput = document.getElementById('spirit-)HTML" \
-R"HTML(friend-id');
+                    const friendIdInput = document.getElementById('spirit-friend-id'))HTML" \
+R"HTML(;
                     const friendId = friendIdInput ? parseInt(friendIdInput.value, 10) || 0 : 0;
                     if (!spiritState.selectedSpirit) {
                         updateSpiritStatus('当前没有选中的精魄，请重新选择后再试', 'error');
@@ -7859,8 +7859,8 @@ R"HTML(friend-id');
                     if (data.json) {
                         try {
                             const recordList = JSON.parse(data.json);
-                       )HTML" \
-R"HTML(     if (Array.isArray(recordList) && recordList.length > 0) {
+                            if (Ar)HTML" \
+R"HTML(ray.isArray(recordList) && recordList.length > 0) {
                                 recordList.forEach(item => {
                                     if (Array.isArray(item) && item.length >= 5) {
                                         const date = new Date(item[3] * 1000);
@@ -7873,8 +7873,8 @@ R"HTML(     if (Array.isArray(recordList) && recordList.length > 0) {
                                         }
                                     }
                                 });
-     )HTML" \
-R"HTML(                       } else {
+                )HTML" \
+R"HTML(            } else {
                                 recordText += '暂无记录';
                             }
                         } catch (e) {
@@ -7898,9 +7898,9 @@ R"HTML(                       } else {
         // 万妖盛会PVP功能
         document.addEventListener('DOMContentLoaded', function() {
             // 自动匹配按钮
-            const autoMatchBtn = document.getElementById('battlesix-auto-m)HTML" \
-R"HTML(atch');
-            if (autoMatchBtn) {
+            const autoMatchBtn = document.getElementById('battlesix-auto-match');
+   )HTML" \
+R"HTML(         if (autoMatchBtn) {
                 autoMatchBtn.onclick = function() {
                     const matchCountInput = document.getElementById('battlesix-match-count');
                     const matchCount = matchCountInput ? parseInt(matchCountInput.value) || 1 : 1;
@@ -7919,8 +7919,8 @@ R"HTML(atch');
                 cancelMatchBtn.onclick = function() {
                     if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
                         window.chrome.webview.postMessage({
-)HTML" \
-R"HTML(                            type: 'battlesix_cancel_match'
+           )HTML" \
+R"HTML(                 type: 'battlesix_cancel_match'
                         });
                     }
                 };

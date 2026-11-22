@@ -19,12 +19,11 @@
 // 各活动 open_ui 响应会把剩余次数解析进各自状态的 playCount。这里逐个下发
 // open_ui 探针并回填前端：
 //   - 有响应且解析出次数：按 playCount 回填（0 表示次数已用完，前端禁用该行）。
-//   - 常规活动无响应或未解析出次数：按 0（不可用）处理。
-//   - 883 的响应不完整、超时或发送失败：按未知（-1）处理，保持可勾选。
+//   - 当前活动无响应或未解析出次数：按 0（不可用）处理。
 //   - 未连接游戏：上报 -1；活动保持可勾选，避免误禁用。
 //
-// 探针使用比常规流程更短的超时：过期活动不会响应，若沿用 3s 超时，9 个活动会
-// 让刷新静默挂起近半分钟。刷新过程中回显进度，结束时给出汇总，避免一直停留在
+// 探针使用比常规流程更短的超时：过期活动不会响应，若沿用 3s 超时，当前活动会
+// 让刷新静默挂起过久。刷新过程中回显进度，结束时给出汇总，避免一直停留在
 // “正在获取活动剩余次数...”。
 // 必须在所有活动实现之后定义，故置于文件末尾。
 // ============================================================================
@@ -36,25 +35,6 @@ constexpr DWORD kActivityCountProbeTimeoutMs = 1500;
 // 防止重复点击“刷新次数”导致多个查询线程相互抢占响应等待。
 std::atomic<bool> g_activityCountRefreshing{false};
 
-struct ActivityCountTarget {
-    uint32_t activityId;
-    const wchar_t* name;
-};
-
-const ActivityCountTarget kActivityCountTargets[] = {
-    // 最新活动（周活动小游戏，按日期码筛选出的未过期批次）
-    {LatestAct::ACT_STAR_PRINCESS, L"采菊东篱下"},
-    {LatestAct::ACT_FIND_CORNEL, L"寻找七色茱萸"},
-    {LatestAct::ACT_FIGHT_EVILS, L"智斗恶灵"},
-    {LatestAct::ACT_TREASURE, L"夺宝行动"},
-    {LatestAct::ACT_PUMPKINS_PK, L"南瓜VS南瓜王"},
-    {LatestAct::ACT_QIAO, L"欢乐跷跷板"},
-    {LatestAct::ACT_ADVENTURE, L"风焰神殿大冒险"},
-};
-
-constexpr int kActivityCountTargetNum =
-    static_cast<int>(sizeof(kActivityCountTargets) / sizeof(kActivityCountTargets[0]));
-
 // 返回单个活动剩余次数；< 0 表示未解析出（不含“次数为 0”的合法情况）。
 int GetActivityRemainingCount(uint32_t activityId) {
     // 最新活动（周活动小游戏）由独立模块维护次数，其余活动不再有一键入口。
@@ -65,7 +45,7 @@ int GetActivityRemainingCount(uint32_t activityId) {
 // 但使用更短超时。各活动响应处理器只读取 operation/playCount，不依赖
 // waitingResponse 预置，故此处无需先置位等待标记。
 bool ProbeActivityOpenUI(uint32_t activityId) {
-    // 749/730 等活动的进入操作是 "game_info"，不能一律用 "open_ui"。
+    // 705/762 等活动的进入操作是 "game_info"，不能一律用 "open_ui"。
     std::vector<BYTE> packet = BuildActivityPacket(
         Opcode::ACTIVITY_QINGYANG_NEW_SEND, activityId,
         GetLatestActivityOpenUIOperation(activityId), {});
@@ -101,10 +81,18 @@ void QueryActivityCountsAsync() {
             return 0;
         }
 
+        std::vector<uint32_t> activityIds;
+        GetLatestActivityIds(activityIds);
+        const int activityCount = static_cast<int>(activityIds.size());
+        if (activityCount == 0) {
+            UIBridge::Instance().UpdateHelperText(L"没有当前周活动可查询");
+            return 0;
+        }
+
         // 未连接游戏时不应把活动判成“已过期”，只上报未知（-1）并提示。
         if (g_LastGameSocket.load() == 0) {
-            for (const auto& target : kActivityCountTargets) {
-                ReportActivityCount(target.activityId, -1);
+            for (const uint32_t activityId : activityIds) {
+                ReportActivityCount(activityId, -1);
             }
             UIBridge::Instance().UpdateHelperText(L"未连接游戏，无法获取活动次数");
             return 0;
@@ -113,20 +101,20 @@ void QueryActivityCountsAsync() {
         int availableCount = 0;
         int unavailableCount = 0;
 
-        for (int i = 0; i < kActivityCountTargetNum; ++i) {
+        for (int i = 0; i < activityCount; ++i) {
             if (!IsWpeHookInitialized() || ManagedThread::StopRequested()) {
                 break;
             }
 
-            const uint32_t activityId = kActivityCountTargets[i].activityId;
+            const uint32_t activityId = activityIds[static_cast<std::size_t>(i)];
 
             wchar_t progress[128];
             swprintf_s(
                 progress,
                 L"正在获取活动次数 (%d/%d)：%s",
                 i + 1,
-                kActivityCountTargetNum,
-                kActivityCountTargets[i].name);
+                activityCount,
+                GetLatestActivityName(activityId));
             UIBridge::Instance().UpdateHelperText(progress);
 
             // 最新活动的一键流程与探针共用同一响应通道（都会清 waitingResponse），
@@ -146,13 +134,6 @@ void QueryActivityCountsAsync() {
                 }
                 ~ProbeGuard() { Release(); }
             } probeGuard{activityId, needProbeLock};
-
-            if (activityId == LatestAct::ACT_ADVENTURE) {
-                QueryAdventureActivityCount(kActivityCountProbeTimeoutMs);
-                probeGuard.Release();
-                ManagedThread::SleepCancellable(120);
-                continue;
-            }
 
             if (!ProbeActivityOpenUI(activityId)) {
                 // 无响应：活动已过期或服务端不再下发，按不可用（0）处理。
@@ -183,7 +164,7 @@ void QueryActivityCountsAsync() {
         wchar_t summary[160];
         swprintf_s(
             summary,
-            L"刷新完成：其他活动查询成功 %d 个，未取得次数 %d 个；风焰神殿次数见列表",
+            L"刷新完成：当前活动查询成功 %d 个，未取得次数 %d 个",
             availableCount,
             unavailableCount);
         UIBridge::Instance().UpdateHelperText(summary);

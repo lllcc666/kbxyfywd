@@ -831,8 +831,6 @@ int WINAPI HookedSend(SOCKET s, const char* buf, int len, int flags) {
             // 劫持成功：拦截或替换封包
             if (dwSize == 0) {
                 // 拦截：返回已发送的假象
-                RecordAdventurePacketSend(pData, static_cast<size_t>(len), 0,
-                                          g_sendPacketRequiresComplete, static_cast<uintptr_t>(s), L"hijack-blocked");
                 return len;
             } else if (!modifiedData.empty()) {
                 // 替换：发送修改后的封包
@@ -841,11 +839,6 @@ int WINAPI HookedSend(SOCKET s, const char* buf, int len, int flags) {
                 int result = g_sendPacketRequiresComplete
                     ? SendAllOriginal(s, sendData, sendLength, flags)
                     : OriginalSend(s, sendData, sendLength, flags);
-                // 替换前后都保留883帧，不能拿“准备发送”当作原包实际送达。
-                RecordAdventurePacketSend(pData, static_cast<size_t>(len), result,
-                                          g_sendPacketRequiresComplete, static_cast<uintptr_t>(s), L"hijack-input");
-                RecordAdventurePacketSend(modifiedData.data(), static_cast<size_t>(dwSize), result,
-                                          g_sendPacketRequiresComplete, static_cast<uintptr_t>(s), L"hijack-output");
                 // 记录修改后的封包
                 if (g_bInterceptEnabled && g_bInterceptSend && g_bInitialized) {
                     PACKET packet;
@@ -875,8 +868,6 @@ int WINAPI HookedSend(SOCKET s, const char* buf, int len, int flags) {
     
     // 检查是否需要阻止发送
     if (len > 0 && ShouldBlockPacketSend(reinterpret_cast<const BYTE*>(buf), static_cast<DWORD>(len))) {
-        RecordAdventurePacketSend(reinterpret_cast<const BYTE*>(buf), static_cast<size_t>(len), 0,
-                                  g_sendPacketRequiresComplete, static_cast<uintptr_t>(s), L"opcode-blocked");
         return len;  // 欺骗调用者认为已发送
     }
 
@@ -914,10 +905,6 @@ int WINAPI HookedSend(SOCKET s, const char* buf, int len, int flags) {
     const int sendResult = g_sendPacketRequiresComplete
         ? SendAllOriginal(s, buf, len, flags)
         : OriginalSend(s, buf, len, flags);
-    if (len > 0) {
-        RecordAdventurePacketSend(reinterpret_cast<const BYTE*>(buf), static_cast<size_t>(len),
-                                  sendResult, g_sendPacketRequiresComplete, static_cast<uintptr_t>(s), L"socket");
-    }
     return sendResult;
 }
 
@@ -1182,9 +1169,6 @@ int WINAPI HookedRecv(SOCKET s, char* buf, int len, int flags) {
     for (size_t i = 0; i < gamePackets.size(); i++) {
         const auto& gp = gamePackets[i];
         const auto& packetBody = gp.body;
-        // 在异步业务队列之前记录，保留真实接收连接与先后顺序。
-        RecordAdventurePacketReceive(gp, static_cast<uintptr_t>(s));
-        
         // 0. 默认屏蔽检查（无条件屏蔽，无需用户勾选）
         if (IsDefaultBlockedPacket(gp.opcode, gp.params,
                                    packetBody.empty() ? nullptr : packetBody.data(),
@@ -1700,14 +1684,14 @@ void ResponseDispatcher::InitializeDefaultHandlers() {
 
     registerParams(Opcode::HORSE_COMPETITION_BACK, Opcode::HORSE_COMPETITION_ACT_ID, ProcessHorseCompetitionResponse);
 
-    // 最新活动（周活动小游戏）：按活动 ID 路由到统一处理器
-    registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_STAR_PRINCESS, ProcessLatestActivityResponse);
-    registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_FIND_CORNEL, ProcessLatestActivityResponse);
-    registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_FIGHT_EVILS, ProcessLatestActivityResponse);
-    registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_TREASURE, ProcessLatestActivityResponse);
+    // 最新活动（周活动小游戏）：按当前 UI 壳中的活动 ID 路由到统一处理器。
+    registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_APPLE, ProcessLatestActivityResponse);
+    registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_FRUIT, ProcessLatestActivityResponse);
+    registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_KING_BACK, ProcessLatestActivityResponse);
     registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_PUMPKINS_PK, ProcessLatestActivityResponse);
     registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_QIAO, ProcessLatestActivityResponse);
     registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_ADVENTURE, ProcessLatestActivityResponse);
+    registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_ICE, ProcessLatestActivityResponse);
 
     registerParams(Opcode::HEAVEN_FURUI_BACK, HeavenFurui::ACTIVITY_ID, ProcessHeavenFuruiResponse);
     registerParams(Opcode::ACTIVITY_QUERY_BACK, HeavenFurui::ACTIVITY_ID, ProcessHeavenFuruiResponse);
