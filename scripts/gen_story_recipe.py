@@ -27,9 +27,17 @@ accept 取「非 2」中优先级最高的一个（1 > 3 > 其它最小值）。
 """
 import re
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
+if __package__:
+    from ._safe_io import atomic_output, read_bounded
+else:
+    from _safe_io import atomic_output, read_bounded
+
 ROOT = Path(__file__).resolve().parents[1]
+MAX_INPUT_BYTES = 32 * 1024 * 1024
+GENERATED_HEADER_MARKER = "// 本文件由 scripts/gen_story_recipe.py 生成，请勿手工编辑。"
 
 KIND_DESC = 0
 KIND_ALERT = 1
@@ -44,18 +52,46 @@ PRE_SHOOT = 1
 
 
 def read_text(path):
-    raw = Path(path).read_bytes()
-    for enc in ("utf-8", "gbk"):
+    try:
+        with path.open("rb") as stream:
+            raw = read_bounded(stream, MAX_INPUT_BYTES)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
         try:
-            return raw.decode(enc)
-        except Exception:
-            continue
-    return raw.decode("utf-8", errors="replace")
+            return raw.decode("gbk")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"{path}: 不是有效的 UTF-8 或 GBK 文本") from exc
+
+
+def read_xml(path, expected_root):
+    text = read_text(path)
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ValueError(f"{path}: 无效 XML: {exc}") from exc
+    if root.tag != expected_root:
+        raise ValueError(f"{path}: 预期根元素 <{expected_root}>，实际为 <{root.tag}>")
+    return text, root
+
+
+def check_ids(path, elements, parsed_ids, *, require_all=True):
+    raw_ids = [element.get("id", "") for element in elements]
+    if not raw_ids or any(not re.fullmatch(r"[0-9]+", ident) for ident in raw_ids):
+        raise ValueError(f"{path}: 缺少记录或含无效 ID")
+    ids = {int(ident) for ident in raw_ids}
+    parsed = list(parsed_ids)
+    parsed_set = set(parsed)
+    if (len(ids) != len(raw_ids) or len(parsed_set) != len(parsed) or not parsed_set
+            or not parsed_set <= ids or (require_all and parsed_set != ids)):
+        raise ValueError(f"{path}: 记录 ID 重复或未完整解析")
 
 
 def parse_taskinfo(path):
     """返回 {subtaskId: {'name':str, 'scene':int, 'taskId':int, 'taskName':str}}"""
-    text = read_text(path)
+    text, root = read_xml(path, "info")
     result = {}
     for tm in re.finditer(r'<task id="(\d+)" name="([^"]*)"[^>]*>(.*?)</task>', text, re.S):
         task_id = int(tm.group(1))
@@ -73,6 +109,7 @@ def parse_taskinfo(path):
                 "taskId": task_id,
                 "taskName": task_name,
             }
+    check_ids(path, root.iter("subtask"), result)
     return result
 
 
@@ -199,7 +236,7 @@ def find_shoot_target(alert_text, scene, npc_maps):
 
 def parse_taskprop(path):
     """返回 [node dict]；节点所属子任务由调用方按 dialogId // 100 回填。"""
-    text = read_text(path)
+    text, root = read_xml(path, "node")
     nodes = []
     for m in re.finditer(r'<dialog id="(\d+)"[^>]*>(.*?)</dialog>', text, re.S):
         dialog_id = int(m.group(1))
@@ -265,6 +302,8 @@ def parse_taskprop(path):
             "afterFlash": 1 if after_flash else 0,
             "popupPositions": popup_positions,
         })
+    # 旧提取规则不会独立识别自闭合 dialog；保持已有配方的节点语义。
+    check_ids(path, root.findall("dialog"), (node["dialogId"] for node in nodes), require_all=False)
     return nodes
 
 
@@ -275,7 +314,7 @@ def parse_npc_maps(path):
     子任务若在 taskprop 里找不到说话 NPC（如 2001002/2004002 全是自白与 alert），
     就靠 mapid + istask 挑场景里的可点任务对象；name 用于和子任务名做匹配。
     """
-    text = read_text(path)
+    text, root = read_xml(path, "rootss")
     maps = {}
     for m in re.finditer(r'<npc id="(\d+)"([^>]*)>(.*?)</npc>', text, re.S):
         body = m.group(3)
@@ -294,33 +333,63 @@ def parse_npc_maps(path):
             "x": int(float(xy.group(1))) if xy else 0,
             "y": int(float(xy.group(2))) if xy else 0,
         }
+    # 注释中的 NPC 不属于数据；确认真实的带地图记录均被解析。
+    elements = [npc for npc in root.iter("npc") if npc.find("mapid") is not None]
+    check_ids(path, elements, (int(npc.attrib["id"]) for npc in elements
+                               if npc.get("id", "").isdigit() and int(npc.attrib["id"]) in maps))
     return maps
 
 
-def main():
+def protect_existing_output(path, all_nodes, subtask_entries):
+    try:
+        previous = read_text(path).replace("\r\n", "\n")
+    except FileNotFoundError:
+        return
+    if not previous.startswith(GENERATED_HEADER_MARKER):
+        return
+
+    # taskinfo 包含尚未缓存的剧情组；以旧配方为下限，防止缺失的组或节点被静默删除。
+    for table, current_ids in (
+        ("Node NODES", {node["dialogId"] for node in all_nodes}),
+        ("Subtask SUBTASKS", set(subtask_entries)),
+    ):
+        start = f"inline constexpr {table}[] = {{\n"
+        _, found_start, body = previous.partition(start)
+        rows, found_end, _ = body.partition("\n};")
+        if not found_start or not found_end or not rows:
+            raise ValueError(f"{path}: 无法读取旧配方中的 {table}")
+        old_ids = set()
+        for row in rows.splitlines():
+            match = re.match(r"\s*\{([0-9]+),", row)
+            if not match:
+                raise ValueError(f"{path}: 无法读取旧配方中的 {table} 行")
+            old_ids.add(int(match.group(1)))
+        missing = old_ids - current_ids
+        if missing:
+            examples = ", ".join(map(str, sorted(missing)[:5]))
+            raise ValueError(f"{path}: 新配方缺少 {len(missing)} 条 {table} 记录（如 {examples}）")
+
+
+def generate():
     info = parse_taskinfo(ROOT / "data" / "taskinfo.xml")
     npc_maps = parse_npc_maps(ROOT / "data" / "npc.xml")
     cache = ROOT / "swf_cache"
-    groups = sorted(
-        int(m.group(1))
-        for p in cache.glob("taskprop_*.xml")
-        for m in [re.match(r"taskprop_(\d+)\.xml", p.name)]
-        if m
-    )
-    # 只保留主线段（taskinfo 中 type=2 的剧情任务，组号 = task id）
-    mainline = sorted({v["taskId"] for v in info.values() if 2000000 <= v["taskId"] < 2100000})
-    groups = [g for g in groups if g in mainline]
+    # 只保留已缓存的主线段（组号 = taskinfo 中的 task id）。
+    mainline = {v["taskId"] for v in info.values() if 2000000 <= v["taskId"] < 2100000}
+    groups = sorted(g for g in mainline if (cache / f"taskprop_{g}.xml").exists())
+    if not groups:
+        raise ValueError(f"{cache}: 没有可用的主线 taskprop XML")
 
     all_nodes = []
     subtask_entries = {}
     for g in groups:
         path = cache / f"taskprop_{g}.xml"
-        if not path.exists():
-            print(f"跳过（缺文件）: {path.name}", file=sys.stderr)
-            continue
         for node in parse_taskprop(path):
             # 节点所属子任务 = dialogId / 100（200100101 -> 2001001）
-            node["subtaskId"] = node["dialogId"] // 100
+            sub_id = node["dialogId"] // 100
+            if info.get(sub_id, {}).get("taskId") != g:
+                raise ValueError(f"{path}: dialog {node['dialogId']} 不属于任务组 {g}")
+            node["subtaskId"] = sub_id
             all_nodes.append(node)
 
     # 子任务入口：优先挑「就停在该子任务场景里」的 NPC。
@@ -675,8 +744,9 @@ def main():
     print(f"节点数: {len(all_nodes)}  子任务数: {len(subtask_entries)}")
 
     out = ROOT / "include" / "activities" / "story_task_recipe.h"
-    with out.open("w", encoding="utf-8", newline="\n") as f:
-        f.write("// 本文件由 scripts/gen_story_recipe.py 生成，请勿手工编辑。\n")
+    protect_existing_output(out, all_nodes, subtask_entries)
+    with atomic_output(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(GENERATED_HEADER_MARKER + "\n")
         f.write("// 数据来源: data/taskinfo.xml + swf_cache/taskprop_<group>.xml\n")
         f.write("#pragma once\n\n#include <cstdint>\n\n")
         f.write("namespace StoryTaskRecipe {\n\n")
@@ -836,5 +906,14 @@ def main():
     print(f"已生成: {out.relative_to(ROOT)}")
 
 
+def main():
+    try:
+        generate()
+    except (OSError, ValueError) as exc:
+        print(f"FAIL 生成失败: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -1690,17 +1690,11 @@ void StoryTaskOnNpcTaskListResponse(const GamePacket& packet) {
 
     int listType = -1;
     int taskCount = 0;
-    if (offset + 8 <= packet.body.size()) {
+    if (reader.Remaining() != 0) {
         listType = reader.I32();
         taskCount = reader.I32();
-        if (taskCount == -1) {
-            // specialType 分支：真正的条数在下一个 int，负数表示八卦/特殊入口。
-            if (offset + 4 > packet.body.size()) {
-                taskCount = 0;
-            } else {
-                taskCount = reader.I32();
-            }
-        }
+        if (taskCount == -1) taskCount = reader.I32();
+        if (!reader.ok()) return;
     }
 
     uint32_t firstMatchDialogId = 0;
@@ -1711,9 +1705,7 @@ void StoryTaskOnNpcTaskListResponse(const GamePacket& packet) {
 
     if (listType == 0 && taskCount > 0) {
         for (int i = 0; i < taskCount; ++i) {
-            if (offset + 8 > packet.body.size()) {
-                break;
-            }
+            if (!reader.CanRead(2 * sizeof(uint32_t))) return;
             const uint32_t entryDialogId =
                 static_cast<uint32_t>(reader.I32());
             reader.I32();  // state：AS3 只透传给列表项，不过滤
@@ -1744,9 +1736,7 @@ void StoryTaskOnNpcTaskListResponse(const GamePacket& packet) {
         }
     } else if (listType == 1 && taskCount > 0) {
         for (int i = 0; i < taskCount; ++i) {
-            if (offset + 4 > packet.body.size()) {
-                break;
-            }
+            if (!reader.CanRead(sizeof(uint32_t))) return;
             acceptSubtaskIds.push_back(
                 static_cast<uint32_t>(reader.I32()));
         }
@@ -1849,22 +1839,14 @@ void StoryTaskOnNpcListResponse(const GamePacket& packet) {
     size_t offset = 0;
     ByteReader reader(packet.body, offset);
     const int count = reader.I32();
-    if (count <= 0) {
-        return;
-    }
+    if (count <= 0 || static_cast<size_t>(count) > reader.Remaining() / sizeof(uint32_t)) return;
     std::vector<uint32_t> npcIds;
-    // 按剩余字节数收紧 reserve，count 只是包里的字段，不能直接当分配量。
-    npcIds.reserve((std::min)(static_cast<size_t>(count), packet.body.size() / sizeof(uint32_t)));
+    npcIds.reserve(static_cast<size_t>(count));
     for (int i = 0; i < count; ++i) {
-        if (offset + 4 > packet.body.size()) {
-            break;
-        }
-        const uint32_t npcId =
-            static_cast<uint32_t>(reader.I32());
-        if (npcId != 0) {
-            npcIds.push_back(npcId);
-        }
+        const uint32_t npcId = reader.U32();
+        if (npcId != 0) npcIds.push_back(npcId);
     }
+    if (!reader.ok()) return;
     std::lock_guard<std::mutex> lock(g_storyTaskState.mutex);
     g_storyTaskState.sceneNpcIds = std::move(npcIds);
     g_storyTaskState.sceneNpcListReady = true;
@@ -1884,10 +1866,9 @@ void StoryTaskOnMagicIndexResponse(const GamePacket& packet) {
     std::vector<uint32_t> magicIds;
     size_t offset = 0;
     ByteReader reader(packet.body, offset);
+    constexpr size_t kMagicEntryBytes = 4 * sizeof(uint32_t);
+    if (static_cast<size_t>(count) > reader.Remaining() / kMagicEntryBytes) return;
     for (int i = 0; i < count; ++i) {
-        if (offset + 16 > packet.body.size()) {
-            break;
-        }
         const uint32_t id = static_cast<uint32_t>(reader.I32());
         const int type = reader.I32();
         reader.I32();  // state
@@ -1896,9 +1877,7 @@ void StoryTaskOnMagicIndexResponse(const GamePacket& packet) {
             magicIds.push_back(id);
         }
     }
-    if (magicIds.empty()) {
-        return;
-    }
+    if (!reader.ok() || magicIds.empty()) return;
     RememberStoryLearnedMagicIds(magicIds);
 }
 

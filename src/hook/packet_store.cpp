@@ -2,7 +2,8 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <fstream>
+#include <memory>
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,9 +37,13 @@ namespace {
 // 直接走 Win32 文件 API：std::fstream 会把 locale、streambuf 那一整套拉进二进制，
 // 而这里只用到"整块写、整块读"。
 bool WriteAllBytes(const std::wstring& filePath, const std::string& content) {
-    HANDLE file = CreateFileW(filePath.c_str(), GENERIC_WRITE, 0, nullptr,
-                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const auto directory = std::filesystem::path(filePath).parent_path().wstring();
+    wchar_t temporary[MAX_PATH]{};
+    if (!GetTempFileNameW(directory.empty() ? L"." : directory.c_str(), L"kbw", 0, temporary)) return false;
+    HANDLE file = CreateFileW(temporary, GENERIC_WRITE, 0, nullptr,
+                              TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
+        DeleteFileW(temporary);
         return false;
     }
 
@@ -56,7 +61,10 @@ bool WriteAllBytes(const std::wstring& filePath, const std::string& content) {
         written += bytesWritten;
     }
 
-    CloseHandle(file);
+    if (ok) ok = FlushFileBuffers(file) != FALSE;
+    if (!CloseHandle(file)) ok = false;
+    if (ok) ok = MoveFileExW(temporary, filePath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+    if (!ok) DeleteFileW(temporary);
     return ok;
 }
 
@@ -126,8 +134,8 @@ BOOL LoadPacketListFromFile(const std::wstring& filePath) {
         return FALSE;
     }
 
-    // 先清空现有封包列表
-    ClearPacketList();
+    std::vector<PACKET> parsed;
+    std::vector<std::unique_ptr<BYTE[]>> storage;
 
     size_t pos = 0;
     while (pos < content.size()) {
@@ -155,9 +163,11 @@ BOOL LoadPacketListFromFile(const std::wstring& filePath) {
         bool isSend = true;
         if (line[0] == '[') {
             const size_t close = line.find(']');
-            if (close != std::string::npos) {
+            if (close == std::string::npos) return FALSE;
+            {
                 const std::string tag = line.substr(1, close - 1);
                 isSend = PacketTagEquals(tag, "SEND") || PacketTagEquals(tag, "S");
+                if (!isSend && !PacketTagEquals(tag, "RECV") && !PacketTagEquals(tag, "R")) return FALSE;
                 line = line.substr(close + 1);
                 line.erase(0, line.find_first_not_of(" \t"));
             }
@@ -168,23 +178,25 @@ BOOL LoadPacketListFromFile(const std::wstring& filePath) {
             continue;
         }
 
-        std::vector<BYTE> data = StringToHex(line);
-        if (!data.empty()) {
-            // 添加到封包列表
-            PACKET packet;
-            packet.dwSize = static_cast<DWORD>(data.size());
-            packet.bSend = TRUE;
-            packet.pData = new BYTE[data.size()];
-            memcpy(packet.pData, data.data(), data.size());
-            packet.dwTime = GetTickCount();
-
-            {
-                CriticalSectionLock lock(g_packetListCS.Get());
-                g_PacketList.push_back(packet);
-            }
+        size_t hexDigits = 0;
+        for (const unsigned char ch : line) {
+            if (std::isxdigit(ch)) ++hexDigits;
+            else if (!std::isspace(ch)) return FALSE;
         }
+        if (hexDigits == 0 || hexDigits % 2 != 0 || parsed.size() >= kMaxPacketListSize) return FALSE;
+        const std::vector<BYTE> bytes = StringToHex(line);
+        if (bytes.size() != hexDigits / 2) return FALSE;
+        auto record = std::make_unique<BYTE[]>(bytes.size());
+        memcpy(record.get(), bytes.data(), bytes.size());
+        parsed.push_back(PACKET{static_cast<DWORD>(bytes.size()), TRUE, record.get(), GetTickCount()});
+        storage.push_back(std::move(record));
     }
-
+    {
+        CriticalSectionLock lock(g_packetListCS.Get());
+        g_PacketList.swap(parsed);
+        for (auto& record : storage) (void)record.release();
+    }
+    for (const auto& record : parsed) delete[] record.pData;
     return TRUE;
 }
 

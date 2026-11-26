@@ -25,30 +25,26 @@
 | Hook | MinHook |
 | 压缩/加载 | zlib 1.3.1（源码静态编入）/ MemoryModule |
 | 构建 | CMake 3.16+，Visual Studio 2022 生成器 |
-| 依赖管理 | vcpkg（仅 MemoryModule 与 WebView2Loader） |
+| 依赖管理 | vcpkg（`memorymodule:x64-windows`、`webview2:x64-windows`） |
 
 ## 环境要求
 
 - Windows 10/11 x64
-- Visual Studio 2022（MSVC v143）
-- CMake 3.16 及以上
-- Python 3，且可通过 `python3` 命令调用（构建期生成 `embedded/*.h`）
-- vcpkg（提供 `MemoryModule.lib` 与 `WebView2Loader.dll`）
-
-`CMakeLists.txt` 里 `VCPKG_ROOT` 默认硬编码为：
-
-```text
-d:/AItrace/CE/.trae/vcpkg-master
-```
-
-本地路径不同时先改这一处。
+- Visual Studio 2022（MSVC v143、Windows SDK 和 ATL）
+- CMake 3.16 及以上（使用 Visual Studio 2022 生成器）
+- Python 3（由 CMake 查找，用于构建时生成资源头文件）
+- 已完成初始化的 vcpkg，使用 `x64-windows` 下的 MemoryModule 与 WebView2 SDK
 
 ## 构建方式
 
 ```powershell
+$env:VCPKG_ROOT = 'C:\tools\vcpkg' # 替换成实际根目录
+& "$env:VCPKG_ROOT/vcpkg.exe" install memorymodule:x64-windows webview2:x64-windows
 cmake -S . -B build_new -G "Visual Studio 17 2022" -A x64
 cmake --build build_new --config Release --target WebView2Demo
 ```
+
+`VCPKG_ROOT` 环境变量在首次配置时初始化同名 CMake 缓存项。也可在配置命令中加 `"-DVCPKG_ROOT=C:/tools/vcpkg"` 显式指定；它优先于环境变量，也用于修改已有构建目录的缓存，不必改项目文件。
 
 产物：`build_new/bin/Release/WebView2Demo.exe`
 
@@ -210,7 +206,7 @@ Magic(2) + Length(2) + Opcode(4) + Params(4) + Body
 
 ## 验证方式
 
-仓库没有自动化测试，常用验证：
+Windows CI 安装 x64 依赖，检查 Python 脚本语法，在临时目录运行两个资源嵌入脚本，检查内联 JavaScript 语法，并编译、链接 Release 版 `WebView2Demo`。游戏内流程仍需手工验证：
 
 ```powershell
 cmake --build build_new --config Release --target WebView2Demo
@@ -221,7 +217,7 @@ cmake --build build_new --config Release --target WebView2Demo
 
 ## 常见问题
 
-- **找不到 vcpkg 依赖**：核对 `CMakeLists.txt` 里的 `VCPKG_ROOT`。
+- **找不到 vcpkg 依赖**：核对 `-DVCPKG_ROOT` 指向的根目录，而非 `installed` 目录，并确认两个依赖均以 `x64-windows` triplet 安装。
 - **前端改了不生效**：需重新构建，让 `resources/ui.html` 重新生成 `embedded/ui_html.h`。
 - **新增源码没被编译**：确认已加入 `CMakeLists.txt` 的源文件列表。
 - **exe 体积**：主体是嵌入资源（UI 与两个 DLL 的十六进制数组），代码侧已压到 `/O1 /GL /LTCG`；要更小请在外层加壳。

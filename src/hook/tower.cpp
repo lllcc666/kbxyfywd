@@ -13,9 +13,9 @@
 
 CRITICAL_SECTION g_towerCS;  // 玄塔临界区
 
-// 玄塔"已离开场景"标记：EXIT_WORLD 回包置位，进场景回包清零。
-// 不进 g_towerCS，收包热路径上直接存原子量。
+// EXIT_WORLD_BACK 属于共用通道，只在本次回家等待窗口内观察。
 std::atomic<bool> g_towerMapLeft{false};
+static bool g_towerWaitingMapExit = false;  // 由 g_towerCS 保护
 
 // 玄塔活动全局变量
 // 只投普通骰子：如意骰子归用户手动操作，这里只读它的数量用于提示。
@@ -361,10 +361,15 @@ DWORD WINAPI TowerAutoThreadProc(LPVOID lpParam) {
 
     // 步骤2和3: 自动回家（如果勾选）
     if (g_autoGoHome.load() && !ManagedThread::StopRequested()) {
-        ManagedThread::SleepCancellable(200);
+        if (!ManagedThread::SleepCancellable(200)) goto cleanup;
 
         // 步骤2: 退出场景回家
         updateStatus(L"步骤2: 退出场景回家...");
+        {
+            CriticalSectionLock lock(g_towerCS);
+            g_towerMapLeft = false;
+            g_towerWaitingMapExit = true;
+        }
         if (!SendExitScenePacket(g_userId)) {
             updateStatus(L"错误：退出场景失败！");
             success = false;
@@ -388,6 +393,10 @@ DWORD WINAPI TowerAutoThreadProc(LPVOID lpParam) {
             }
         }
 
+        {
+            CriticalSectionLock lock(g_towerCS);
+            g_towerWaitingMapExit = false;
+        }
         // 步骤3: 回到个人空间（1002=个人空间，AS3 MapControl:1232 送的就是它）
         if (ManagedThread::StopRequested()) {
             goto cleanup;
@@ -409,7 +418,7 @@ cleanup:
         g_towerThrowInFlight = false;
         g_towerJumpSeenForThrow = false;
         g_towerCheckInfoReceived = false;
-        g_towerAutoMode = false;
+        g_towerWaitingMapExit = false;
         g_towerPassFlag = 0;           // 重置通关标志
         g_towerNowPos = 0;
     }
@@ -482,7 +491,8 @@ BOOL StartOneKeyTowerPacket() {
 void ProcessTowerActivityResponse(const GamePacket& packet) {
     // 退出世界回包：一键玄塔用它确认"家已经回成了"，而不是盲等 800ms
     if (packet.opcode == Opcode::EXIT_WORLD_BACK) {
-        g_towerMapLeft.store(true);
+        CriticalSectionLock lock(g_towerCS);
+        if (g_towerWaitingMapExit) g_towerMapLeft = true;
     }
 
     // 玄塔走旧活动总线：Opcode = ACTIVITY_QINGYANG_BACK(1324097, 别名 TRIAL_BACK)，Params = 341

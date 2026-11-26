@@ -1,5 +1,7 @@
 #include <windows.h>
 
+#include <string>
+
 #include "battle_six.h"
 #include "hook_shared.h"
 #include "little_game.h"
@@ -8,6 +10,7 @@
 #include "packet_protocol.h"
 #include "shuangtai_internal.h"
 #include "story_task.h"
+#include "ui_bridge.h"
 #include "wpe_hook.h"
 #include "wpe_hook_internal.h"
 
@@ -76,8 +79,8 @@ BOOL SendFamilyDefendPacket() {
         .SetParams(0)
         .WriteInt32(0)
         .Build();
-    SendPacketBytes(packet1);
-    ManagedThread::SleepCancellable(300);
+    const bool sentFirst = SendPacketBytes(packet1);
+    if (!ManagedThread::SleepCancellable(300)) return FALSE;
     
     // 封包2: Opcode=1185313, Params=1, Body=[6]
     auto packet2 = PacketBuilder()
@@ -85,17 +88,16 @@ BOOL SendFamilyDefendPacket() {
         .SetParams(1)
         .WriteInt32(6)
         .Build();
-    SendPacketBytes(packet2);
-    ManagedThread::SleepCancellable(300);
+    const bool sentSecond = SendPacketBytes(packet2);
+    if (!ManagedThread::SleepCancellable(300)) return FALSE;
     
     // 封包3: Opcode=1184801, Params=3
     auto packet3 = PacketBuilder()
         .SetOpcode(1184801)
         .SetParams(3)
         .Build();
-    SendPacketBytes(packet3);
-    
-    return TRUE;
+    const bool sentThird = SendPacketBytes(packet3);
+    return sentFirst && sentSecond && sentThird;
 }
 
 // 商城惊喜
@@ -107,12 +109,13 @@ BOOL SendShopSurprisePacket() {
         .WriteInt32(1)
         .Build();
     
+    bool allSent = true;
     for (int i = 0; i < 3; i++) {
-        SendPacketBytes(packet);
-        if (i < 2) ManagedThread::SleepCancellable(300);
+        if (ManagedThread::StopRequested()) return FALSE;
+        if (!SendPacketBytes(packet)) allSent = false;
+        if (i < 2 && !ManagedThread::SleepCancellable(300)) return FALSE;
     }
-    
-    return TRUE;
+    return allSent;
 }
 
 // ============ 自动回血功能实现 ============
@@ -132,6 +135,7 @@ DWORD WINAPI DailyTaskThreadProc(LPVOID lpParam) {
     DWORD flags = taskData->flags;
     
     int completedCount = 0;
+    int sentWithoutConfirmation = 0;
     int totalCount = 0;
     
     // 计算总数（支持12个活动）
@@ -142,13 +146,15 @@ DWORD WINAPI DailyTaskThreadProc(LPVOID lpParam) {
     // 按顺序执行
     if (!ManagedThread::StopRequested() && (flags & 0x01)) {  // 深度挖宝
         g_deepDigState.completedCount.store(0);
-        SendQueryDeepDigCountPacket();
+        const bool countQueried = SendQueryDeepDigCountPacket();
 
         // 执行剩余次数
         const int remaining = g_deepDigState.remainingCount.load();
-        int execCount = remaining > 0 ? remaining : WpeHook::DEEP_DIG_DEFAULT_COUNT;
+        const int execCount = remaining > 0 ? remaining : WpeHook::DEEP_DIG_DEFAULT_COUNT;
+        bool deepDigComplete = countQueried && execCount > 0;
         for (int i = 0; i < execCount; i++) {
             if (ManagedThread::StopRequested()) {
+                deepDigComplete = false;
                 break;
             }
             g_deepDigState.sessionId.store(0);
@@ -157,6 +163,7 @@ DWORD WINAPI DailyTaskThreadProc(LPVOID lpParam) {
             // 开局走小游戏总线：params=gameType=12，body=[0,0,0,0,0,0]。
             if (!SendLittleGameStart(Opcode::GAME_TYPE_DEEP_DIG)) {
                 g_deepDigState.waitingResponse.store(false);
+                deepDigComplete = false;
                 break;
             }
 
@@ -174,77 +181,68 @@ DWORD WINAPI DailyTaskThreadProc(LPVOID lpParam) {
             g_deepDigState.waitingResponse.store(false);
 
             const int sessionId = g_deepDigState.sessionId.load();
-            if (sessionId > 0) {
-                // 结算走同一个 opcode：body=[4,0,4,sessionId,0,0]。
-                // score 必须发 4：DeepHole.as:29 一局上限 treasureNum=4，
-                // 而 DeepHole.as:172 只在 treasureCount>0 时才显示发奖。
-                SendLittleGameEnd(Opcode::GAME_TYPE_DEEP_DIG, 1, 4, sessionId);
+            if (ManagedThread::StopRequested() || sessionId <= 0 ||
+                !SendLittleGameEnd(Opcode::GAME_TYPE_DEEP_DIG, 1, 4, sessionId)) {
+                deepDigComplete = false;
+                if (ManagedThread::StopRequested()) break;
+            } else {
                 g_deepDigState.completedCount.fetch_add(1);
             }
-
             ManagedThread::SleepCancellable(800);
         }
-
-        completedCount++;
+        if (deepDigComplete) ++sentWithoutConfirmation;
         ManagedThread::SleepCancellable(300);
     }
     if (!ManagedThread::StopRequested() && (flags & 0x02)) {  // 每日卡牌
-        SendDailyCardPacket();
-        completedCount++;
+        if (SendDailyCardPacket()) ++sentWithoutConfirmation;
         ManagedThread::SleepCancellable(300);
     }
     if (!ManagedThread::StopRequested() && (flags & 0x04)) {  // 每日礼包
-        SendDailyGiftPacket();
-        completedCount++;
+        if (SendDailyGiftPacket()) ++sentWithoutConfirmation;
         ManagedThread::SleepCancellable(300);
     }
     if (!ManagedThread::StopRequested() && (flags & 0x08)) {  // 每周礼包
-        SendWeeklyGiftPacket();
-        completedCount++;
+        if (SendWeeklyGiftPacket()) ++sentWithoutConfirmation;
         ManagedThread::SleepCancellable(300);
     }
     if (!ManagedThread::StopRequested() && (flags & 0x10)) {  // 家族考勤
-        SendFamilyCheckinPacket();
-        completedCount++;
+        if (SendFamilyCheckinPacket()) ++sentWithoutConfirmation;
         ManagedThread::SleepCancellable(300);
     }
     if (!ManagedThread::StopRequested() && (flags & 0x20)) {  // 家族报道
-        SendFamilyReportPacket();
-        completedCount++;
+        if (SendFamilyReportPacket()) ++sentWithoutConfirmation;
         ManagedThread::SleepCancellable(300);
     }
     if (!ManagedThread::StopRequested() && (flags & 0x40)) {  // 家族保卫
-        SendFamilyDefendPacket();
-        completedCount++;
+        if (SendFamilyDefendPacket()) ++sentWithoutConfirmation;
         ManagedThread::SleepCancellable(300);
     }
     if (!ManagedThread::StopRequested() && (flags & 0x80)) {  // 商城惊喜
-        SendShopSurprisePacket();
-        completedCount++;
+        if (SendShopSurprisePacket()) ++sentWithoutConfirmation;
     }
     if (!ManagedThread::StopRequested() && (flags & 0x100)) {  // 跳舞大赛
-        SendDanceContestPacket();
-        completedCount++;
+        if (SendDanceContestPacket()) ++sentWithoutConfirmation;
         ManagedThread::SleepCancellable(300);
     }
     if (!ManagedThread::StopRequested() && (flags & 0x200)) {  // 火风试炼
-        SendFireWindTrialPacket();
-        completedCount++;
+        if (SendFireWindTrialPacket()) ++completedCount;
         ManagedThread::SleepCancellable(300);
     }
     if (!ManagedThread::StopRequested() && (flags & 0x400)) {  // 火焰试炼
-        SendFireTrialPacket();
-        completedCount++;
+        if (SendFireTrialPacket()) ++completedCount;
         ManagedThread::SleepCancellable(300);
     }
     if (!ManagedThread::StopRequested() && (flags & 0x800)) {  // 风暴试炼
-        SendStormTrialPacket();
-        completedCount++;
+        if (SendStormTrialPacket()) ++completedCount;
     }
     
-    // 发送完成消息
-    if (g_hWnd) {
-        PostMessage(g_hWnd, AppMessage::kDailyTaskComplete, completedCount, totalCount);
+    if (!ManagedThread::StopRequested()) {
+        const std::wstring summary = L"日常活动结束：确认完成 " + std::to_wstring(completedCount) +
+            L"/" + std::to_wstring(totalCount) + L" 项，已发送但未确认 " +
+            std::to_wstring(sentWithoutConfirmation) + L" 项";
+        UIBridge::Instance().ExecuteJS(L"if(window.updateDailyTaskStatus) window.updateDailyTaskStatus('" +
+            UIBridge::EscapeJsonString(summary) + L"', false);");
+        UIBridge::Instance().UpdateHelperText(summary);
     }
     
     delete taskData;

@@ -221,7 +221,10 @@ DWORD WINAPI DecomposeThreadProc(LPVOID lpParam) {
             hexData->data = new char[hexData->len];
             strcpy_s(hexData->data, hexData->len, hexPacket.c_str());
 
-            PostMessage(g_hWnd, AppMessage::kDecomposeHexPacket, (WPARAM)hexData, 0);
+            if (!PostMessage(g_hWnd, AppMessage::kDecomposeHexPacket, (WPARAM)hexData, 0)) {
+                delete[] hexData->data;
+                delete hexData;
+            }
         }
 
         // 延迟200ms再分解下一个，避免过快发送
@@ -302,67 +305,48 @@ void ProcessPackageDataResponse(const GamePacket& packet) {
     
     size_t offset = 0;
     ByteReader reader(packet.body, offset);
-    size_t bodySize = packet.body.size();
-    
-    // 读取 isocode（占位字段，仅需推进 offset）
     (void)reader.I32();
-    
-    // 读取 packcount（包数量）
-    int packcount = reader.I32();
-    
-    // 重建整张映射表：先持锁清空再填充，JS 调用留到锁外。
-    std::wstring itemCountsJson = L"{";
-    size_t itemTotal = 0;
-    {
-        std::lock_guard<std::mutex> packLock(g_packItemsMutex);
-        g_itemPositionMap.clear();
-        g_packItems.clear();
-    
-    // 遍历每个包
-    for (int i = 0; i < packcount; i++) {
-        // 检查是否有足够的空间读取 packcode, packid, count (共12字节)
-        if (offset + 12 > bodySize) break;
-        
-        int packcode = reader.I32();
-        (void)reader.I32();  // packid：占位字段，仅需推进 offset
-        int count = reader.I32();
-        
-        // 遍历包内物品
-        for (int j = 0; j < count; j++) {
-            // 检查是否有足够的空间读取 position 和 id (共8字节)
-            if (offset + 8 > bodySize) break;
-            
+    const int packCount = reader.I32();
+    decltype(g_packItems) items;
+    decltype(g_itemPositionMap) positions;
+    const auto invalid = [] { UIBridge::Instance().UpdateHelperText(L"背包刷新失败，保留上次数据"); };
+    if (packCount < 0) { invalid(); return; }
+    for (int i = 0; i < packCount; ++i) {
+        if (!reader.CanRead(12)) { invalid(); return; }
+        const int packCode = reader.I32();
+        (void)reader.I32();
+        const int itemCount = reader.I32();
+        if (itemCount < 0) { invalid(); return; }
+        for (int j = 0; j < itemCount; ++j) {
+            if (!reader.CanRead(8)) { invalid(); return; }
             PackItemInfo item;
-            item.packcode = packcode;
+            item.packcode = packCode;
             item.position = reader.I32();
             item.id = reader.I32();
-            
-            if (item.id > 0) {
-                // 检查是否有足够的空间读取 count (4字节)
-                if (offset + 4 > bodySize) break;
-                
-                item.count = reader.I32();
-                
-                // 保存到列表
-                g_packItems.push_back(item);
-                
-                // 建立ID -> position映射
-                g_itemPositionMap[item.id] = item.position;
-            }
+            if (item.id <= 0) continue;
+            if (!reader.CanRead(4)) { invalid(); return; }
+            item.count = reader.I32();
+            if (item.count < 0) { invalid(); return; }
+            positions[item.id] = item.position;
+            items.push_back(item);
         }
     }
-    
-        // 构建道具数量JSON
-        bool first = true;
-        for (const auto& item : g_packItems) {
-            if (!first) itemCountsJson += L",";
-            first = false;
-            itemCountsJson += L"\"" + std::to_wstring(item.id) + L"\":" + std::to_wstring(item.count);
-        }
-        itemCountsJson += L"}";
-        itemTotal = g_packItems.size();
+    const size_t itemTotal = items.size();
+    std::wstring itemCountsJson = L"{";
+    bool first = true;
+    for (const auto& item : items) {
+        if (!first) itemCountsJson += L",";
+        first = false;
+        itemCountsJson += L"\"" + std::to_wstring(item.id) + L"\":" + std::to_wstring(item.count);
     }
-    
+    itemCountsJson += L"}";
+    // 读取完整才提交，失败不会清掉界面及调用方正在使用的快照。
+    {
+        std::lock_guard<std::mutex> lock(g_packItemsMutex);
+        g_packItems.swap(items);
+        g_itemPositionMap.swap(positions);
+    }
+
     std::wstring script = L"if(window.updateItemCounts) { window.updateItemCounts(" + itemCountsJson + L"); }";
     UIBridge::Instance().ExecuteJS(script);
     
@@ -424,4 +408,3 @@ BOOL SendUseItemInBattlePacket(uint32_t itemId, uint32_t position) {
 // ============================================================================
 // 封包回调
 // ============================================================================
-

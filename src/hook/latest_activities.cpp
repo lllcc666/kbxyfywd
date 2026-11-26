@@ -165,6 +165,8 @@ struct AdventureBoard {
 
 struct LatestActState {
     std::atomic<int> playCount{-1};  ///< 剩余次数；-1 未知
+    // 高位是发布代际，低位是次数；原子读取不会混用两份快照。
+    std::atomic<uint64_t> uiCountSnapshot{0};
     std::atomic<int> restTime{0};    ///< 冷却剩余秒
     std::atomic<int> bestScore{0};   ///< 历史最好成绩（自动扫荡判定用）
     std::atomic<int> checkCode{0};   ///< start_game 下发的校验种子
@@ -677,7 +679,12 @@ void ParseOpenUI(const LatestActDesc& desc, LatestActState& state,
             break;
 
         default:
-            break;
+            return;
+    }
+    const int count = state.playCount.load();
+    if (reader.ok() && count >= 0) {
+        const uint64_t previous = state.uiCountSnapshot.load();
+        state.uiCountSnapshot.store(((previous >> 32) + 1) << 32 | static_cast<uint32_t>(count));
     }
 }
 
@@ -2502,6 +2509,11 @@ void EndLatestActivityProbe(uint32_t activityId) {
     }
     int expected = 2;
     state->opLock.compare_exchange_strong(expected, 0);
+}
+
+uint64_t GetLatestActivityCountSnapshot(uint32_t activityId) {
+    const LatestActState* state = StateOf(activityId);
+    return state ? state->uiCountSnapshot.load() : 0;
 }
 
 int GetLatestActivityPlayCount(uint32_t activityId) {

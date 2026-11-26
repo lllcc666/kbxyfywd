@@ -9,6 +9,7 @@
 
 // Windows 自定义消息
 #include "window_messages.h"
+#include "packet_io.h"
 
 // 外部声明：执行 JavaScript 的函数（在 demo.cpp 中定义）
 
@@ -88,7 +89,15 @@ void UIBridge::QueuePacketEntry(PacketUiEntry entry) {
     bool needPost = false;
     {
         std::lock_guard<std::mutex> lock(m_queueMutex);
-        m_pendingEntries += item;
+        constexpr size_t kMaxPendingPacketCharacters = 1024 * 1024;
+        if (!m_packetResyncNeeded) {
+            if (item.size() > kMaxPendingPacketCharacters - m_pendingEntries.size()) {
+                m_pendingEntries.clear();
+                m_packetResyncNeeded = true;
+            } else {
+                m_pendingEntries += item;
+            }
+        }
         m_pendingLastIndex = entry.index;
         if (!m_flushPosted) {
             m_flushPosted = true;
@@ -101,6 +110,9 @@ void UIBridge::QueuePacketEntry(PacketUiEntry entry) {
     if (needPost && !PostMessage(m_hwnd, AppMessage::kFlushPacketEntries, 0, 0)) {
         std::lock_guard<std::mutex> lock(m_queueMutex);
         m_flushPosted = false;
+        m_pendingEntries.clear();
+        m_packetResyncNeeded = true;
+        OutputDebugStringW(L"UIBridge: packet display refresh could not be queued\n");
     }
 }
 
@@ -108,14 +120,21 @@ void UIBridge::FlushPacketEntries() {
     std::wstring items;
     std::size_t total = 0;
     unsigned int generation = 0;
+    bool resync = false;
     {
         std::lock_guard<std::mutex> lock(m_queueMutex);
         m_flushPosted = false;
         items.swap(m_pendingEntries);
+        resync = m_packetResyncNeeded;
+        m_packetResyncNeeded = false;
         total = m_pendingLastIndex;
         generation = m_packetGeneration;
     }
 
+    if (resync) {
+        SyncPacketsToUI();
+        return;
+    }
     if (items.empty()) return;
     if (items.back() == L',') items.pop_back();
 
@@ -139,6 +158,7 @@ void UIBridge::ClearPendingPacketEntries() {
     std::lock_guard<std::mutex> lock(m_queueMutex);
     m_pendingEntries.clear();
     m_pendingLastIndex = 0;
+    m_packetResyncNeeded = false;
     // 世代号 +1：已经投递出去、但还没被 UI 线程执行的那批脚本带的是旧世代号，
     // JS 侧据此丢弃，避免重建后的新列表被旧行追加。
     ++m_packetGeneration;

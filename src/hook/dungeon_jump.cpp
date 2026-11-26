@@ -1,4 +1,7 @@
 #include <windows.h>
+#include <condition_variable>
+#include <chrono>
+#include <mutex>
 
 #include <string>
 #include <vector>
@@ -19,6 +22,8 @@
 
 // 副本跳层全局状态
 DungeonJumpState g_dungeonJumpState;
+static std::mutex g_dungeonJumpMutex;
+static std::condition_variable g_dungeonJumpFinished;
 
 // 外部变量声明（来自packet_parser.cpp）
 
@@ -153,56 +158,36 @@ int FindFirstSpiritId(const std::vector<MonsterItem>& monsters) {
 }
 
 // 副本跳层异步线程
-static DWORD WINAPI DungeonJumpThreadProc(LPVOID lpParam) {
-    (void)lpParam;
-    int targetLayer = g_dungeonJumpState.targetLayer;
+static void DungeonJumpThreadProc(int targetLayer) {
+    const auto cancelled = [] {
+        return !g_dungeonJumpState.isRunning.load() || ManagedThread::StopRequested();
+    };
     
     // 跳层开始
     UIBridge::Instance().UpdateHelperText(L"跳层开始");
     
     // 查询妖怪背包
-    g_dungeonJumpState.monsterDataReceived = false;
-    SendQueryMonsterPacket();
-    
-    // 等待妖怪背包数据响应（最多等待3秒）
-    int waitCount = 0;
-    const int maxWaitCount = 30;
-    while (!g_dungeonJumpState.monsterDataReceived && waitCount < maxWaitCount &&
-           !ManagedThread::StopRequested()) {
-        ManagedThread::SleepCancellable(100);
-        waitCount++;
+    if (cancelled() || !SendQueryMonsterPacket()) return;
+    for (int i = 0; i < 30 && !g_dungeonJumpState.monsterDataReceived.load(); ++i) {
+        if (cancelled() || !ManagedThread::SleepCancellable(100)) return;
     }
-    
-    if (!g_dungeonJumpState.monsterDataReceived) {
-        g_dungeonJumpState.Reset();  // 此前的分支什么都没存，Reset 安全
-        return 1;
-    }
-    
-    // 获取妖怪数据（快照，避免与收包线程重建同时读写）
+    if (cancelled() || !g_dungeonJumpState.monsterDataReceived.load()) return;
+
     const MonsterData monsterData = SnapshotMonsterData();
-    if (monsterData.monsters.empty()) {
-        g_dungeonJumpState.Reset();
-        return 1;
-    }
-    
-    // 筛选高等级妖怪并记录首发
-    g_dungeonJumpState.highLevelMonsters = FilterHighLevelMonsters(monsterData.monsters);
-    g_dungeonJumpState.originalFirstSpiritId = FindFirstSpiritId(monsterData.monsters);
-    
-    // 存入高等级妖怪（无提示）
-    if (!g_dungeonJumpState.highLevelMonsters.empty()) {
-        for (const auto& monster : g_dungeonJumpState.highLevelMonsters) {
-            if (!g_dungeonJumpState.isRunning || ManagedThread::StopRequested()) {
-                // 停止请求必须走 CLEANUP：已经存进仓库的妖怪要取回来再退出。
-                goto CLEANUP;
-            }
-            
-            if (SendPutSpiritToStorePacket(monster.id)) {
-                g_dungeonJumpState.storedMonsterCount++;
-                ManagedThread::SleepCancellable(200);
-            }
+    if (monsterData.monsters.empty()) return;
+
+    const auto highLevelMonsters = FilterHighLevelMonsters(monsterData.monsters);
+    const int originalFirstSpiritId = FindFirstSpiritId(monsterData.monsters);
+    std::vector<int> storedMonsterIds;
+    storedMonsterIds.reserve(highLevelMonsters.size());
+    for (const auto& monster : highLevelMonsters) {
+        if (cancelled()) goto CLEANUP;
+        if (SendPutSpiritToStorePacket(monster.id)) {
+            storedMonsterIds.push_back(monster.id);
+            ManagedThread::SleepCancellable(200);
         }
     }
+    if (cancelled()) goto CLEANUP;
     
     // ========== 执行完整跳层流程（使用ResponseWaiter等待响应） ==========
     
@@ -211,49 +196,49 @@ static DWORD WINAPI DungeonJumpThreadProc(LPVOID lpParam) {
         goto CLEANUP;
     }
     
-    if (!g_dungeonJumpState.isRunning) goto CLEANUP;
+    if (cancelled()) goto CLEANUP;
     
     // 2. 进入地图，等待返回 1315395 (使用项目中已有的 Opcode::ENTER_SCENE_BACK)
     if (!SendEnterScenePacket(DungeonJump::DUNGEON_MAP_ID, Opcode::ENTER_SCENE_BACK, 5000)) {
         goto CLEANUP;
     }
     
-    if (!g_dungeonJumpState.isRunning) goto CLEANUP;
+    if (cancelled()) goto CLEANUP;
     
     // 3. 查询副本信息，等待返回 1315086
     if (!SendQueryDungeonInfoPacket()) {
         goto CLEANUP;
     }
     
-    if (!g_dungeonJumpState.isRunning) goto CLEANUP;
+    if (cancelled()) goto CLEANUP;
     
     // 4. 准备战斗，等待返回 1315854
     if (!SendPrepareBattlePacket()) {
         goto CLEANUP;
     }
     
-    if (!g_dungeonJumpState.isRunning) goto CLEANUP;
+    if (cancelled()) goto CLEANUP;
     
     // 5. 活动操作900，等待返回 ACTIVITY_QINGYANG_BACK
     if (!SendDungeonActivityPacket(DungeonJump::ACTIVITY_ID_900, 1, DungeonJump::DUNGEON_MAP_ID)) {
         goto CLEANUP;
     }
     
-    if (!g_dungeonJumpState.isRunning) goto CLEANUP;
+    if (cancelled()) goto CLEANUP;
     
     // 6. 活动操作902，等待返回 ACTIVITY_QINGYANG_BACK
     if (!SendDungeonActivityPacket(DungeonJump::ACTIVITY_ID_902, 1, DungeonJump::DUNGEON_MAP_ID)) {
         goto CLEANUP;
     }
     
-    if (!g_dungeonJumpState.isRunning) goto CLEANUP;
+    if (cancelled()) goto CLEANUP;
     
     // 7. 活动操作325，等待返回 ACTIVITY_QINGYANG_BACK
     if (!SendDungeonActivityPacket(DungeonJump::ACTIVITY_ID_325, 4, DungeonJump::DUNGEON_MAP_ID)) {
         goto CLEANUP;
     }
     
-    if (!g_dungeonJumpState.isRunning) goto CLEANUP;
+    if (cancelled()) goto CLEANUP;
     
     // 8. 完成跳层，等待返回 1315843
     if (!SendCompleteJumpPacket()) {
@@ -261,61 +246,50 @@ static DWORD WINAPI DungeonJumpThreadProc(LPVOID lpParam) {
     }
     
     // 跳层完成
-    UIBridge::Instance().UpdateHelperText(L"跳层完成");
+    if (!cancelled()) UIBridge::Instance().UpdateHelperText(L"跳层完成");
     
     // 清理和恢复流程（无提示）
 CLEANUP:
-    // 取回妖怪与还原首发是「恢复现场」，不受 isRunning 影响：
-    // 中途停止时妖怪已经存进仓库，若因为 isRunning 变 false 就跳过取回，
-    // 玩家的妖怪会一直留在仓库里——这比多发两个包严重得多。
-    if (g_dungeonJumpState.storedMonsterCount > 0) {
-        for (const auto& monster : g_dungeonJumpState.highLevelMonsters) {
-            if (SendGetSpiritFromStorePacket(monster.id)) {
-                ManagedThread::SleepCancellable(200);
-            }
-        }
+    // 恢复只针对本次确实记录为已存入的妖怪，不受停止标志影响。
+    for (const int id : storedMonsterIds) {
+        if (SendGetSpiritFromStorePacket(id)) ManagedThread::SleepCancellable(200);
     }
-
-    if (g_dungeonJumpState.originalFirstSpiritId > 0) {
-        SendSetFirstSpiritPacket(g_dungeonJumpState.originalFirstSpiritId);
+    if (!storedMonsterIds.empty() && originalFirstSpiritId > 0) {
+        SendSetFirstSpiritPacket(originalFirstSpiritId);
         ManagedThread::SleepCancellable(200);
     }
-
-    g_dungeonJumpState.Reset();
-    return 0;
 }
 
 BOOL StartOneKeyDungeonJumpPacket(int targetLayer) {
-    if (g_dungeonJumpState.isRunning) {
-        return FALSE;
-    }
-    
-    // 设置状态
-    g_dungeonJumpState.Reset();
+    std::lock_guard<std::mutex> lock(g_dungeonJumpMutex);
+    if (!g_dungeonJumpState.threadFinished) return FALSE;
+    g_dungeonJumpState.monsterDataReceived = false;
     g_dungeonJumpState.isRunning = true;
-    g_dungeonJumpState.targetLayer = targetLayer;
     g_dungeonJumpState.threadFinished = false;
 
-    // 走受管线程：RequestStopAll/JoinAll 能收住它，StopDungeonJump 也能等它收尾。
-    if (!ManagedThread::Start(L"dungeon_jump", []() {
-            DungeonJumpThreadProc(nullptr);
-            g_dungeonJumpState.threadFinished = true;
+    if (!ManagedThread::Start(L"dungeon_jump", [targetLayer]() {
+            struct FinishGuard {
+                ~FinishGuard() {
+                    std::lock_guard<std::mutex> finishLock(g_dungeonJumpMutex);
+                    g_dungeonJumpState.isRunning = false;
+                    g_dungeonJumpState.threadFinished = true;
+                    g_dungeonJumpFinished.notify_all();
+                }
+            } finishGuard;
+            DungeonJumpThreadProc(targetLayer);
         })) {
-        g_dungeonJumpState.Reset();
+        g_dungeonJumpState.isRunning = false;
         g_dungeonJumpState.threadFinished = true;
         return FALSE;
     }
-
     return TRUE;
 }
 
-void StopDungeonJump() {
-    // 只放下运行标志，其余状态交给线程自己走 CLEANUP 恢复后再 Reset：
-    // 在这里 Reset 会先把 highLevelMonsters 清空，线程随后就取不回已存的妖怪。
+bool StopDungeonJump() {
+    std::unique_lock<std::mutex> lock(g_dungeonJumpMutex);
     g_dungeonJumpState.isRunning = false;
-
-    // 线程体内的 Sleep 都是 SleepCancellable（分片 50ms），最坏一次循环 200ms 就能看到标志。
-    for (int i = 0; i < 100 && !g_dungeonJumpState.threadFinished.load(); ++i) {
-        Sleep(50);
-    }
+    // 超时也不能提前释放占位：只有 worker 完成恢复后才允许再次启动。
+    return g_dungeonJumpFinished.wait_for(lock, std::chrono::seconds(5), [] {
+        return g_dungeonJumpState.threadFinished;
+    });
 }

@@ -15,6 +15,8 @@ struct ThreadState {
 };
 
 std::mutex g_registryMutex;
+bool g_shuttingDown = false;
+std::mutex g_joinMutex;
 std::vector<std::shared_ptr<ThreadState>> g_registry;
 thread_local ThreadState* t_currentThread = nullptr;
 
@@ -70,6 +72,7 @@ bool ManagedThread::Start(const std::wstring& name, std::function<void()> body) 
         // 先登记再启动，避免线程已运行但登记分配失败使调用方误判为启动失败。
         // 持锁直到 thread 句柄就位，RequestStopAll/JoinAll 不会看到半初始化条目。
         std::lock_guard<std::mutex> lock(g_registryMutex);
+        if (g_shuttingDown) return false;
         PruneFinishedLocked();
         g_registry.push_back(state);
         try {
@@ -121,6 +124,7 @@ bool ManagedThread::SleepCancellable(DWORD totalMs, DWORD sliceMs) {
 
 void ManagedThread::RequestStopAll() {
     std::lock_guard<std::mutex> lock(g_registryMutex);
+    g_shuttingDown = true;
     for (auto& state : g_registry) {
         state->stopRequested.store(true);
     }
@@ -132,22 +136,37 @@ bool ManagedThread::AdoptThreadHandle(HANDLE rawHandle, DWORD threadId, const wc
         return false;
     }
 
+    std::lock_guard<std::mutex> registryLock(g_registryMutex);
+    if (g_shuttingDown) return false;
     HANDLE duplicate = nullptr;
     if (!DuplicateHandle(GetCurrentProcess(), rawHandle, GetCurrentProcess(), &duplicate,
                          0, FALSE, DUPLICATE_SAME_ACCESS)) {
         return false;
     }
-
-    auto state = std::make_shared<RawThreadState>();
-    state->handle = duplicate;
-    state->name = (name != nullptr) ? name : L"raw";
-
-    std::lock_guard<std::mutex> lock(g_rawMutex);
-    g_rawThreads.push_back(std::move(state));
-    return true;
+    try {
+        auto state = std::make_shared<RawThreadState>();
+        state->handle = duplicate;
+        state->name = name ? name : L"raw";
+        std::lock_guard<std::mutex> lock(g_rawMutex);
+        for (auto it = g_rawThreads.begin(); it != g_rawThreads.end();) {
+            if (WaitForSingleObject((*it)->handle, 0) == WAIT_OBJECT_0) {
+                CloseHandle((*it)->handle);
+                it = g_rawThreads.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        g_rawThreads.push_back(std::move(state));
+        return true;
+    } catch (...) {
+        CloseHandle(duplicate);
+        return false;
+    }
 }
 
 size_t ManagedThread::JoinAll(DWORD timeoutMs) {
+    std::lock_guard<std::mutex> joinLock(g_joinMutex);
+    RequestStopAll();
     std::vector<std::shared_ptr<ThreadState>> snapshot;
     {
         std::lock_guard<std::mutex> lock(g_registryMutex);
@@ -221,4 +240,3 @@ size_t ManagedThread::JoinAll(DWORD timeoutMs) {
     }
     return stillRunning;
 }
-

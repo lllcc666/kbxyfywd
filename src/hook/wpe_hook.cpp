@@ -659,8 +659,10 @@ void AppendPacketAndShow(const PACKET& packet) {
 
     // 序号与入表在同一临界区算出来：分两次加锁时，收/发两条 hook 线程交错
     // 会让两个真实封包拿到同一个序号。
+    const bool showPacket = AppHost::IsPacketWindowVisible();
     size_t displayIndex = 0;
     bool evicted = false;
+    std::vector<BYTE> uiBytes;
     {
         CriticalSectionLock lock(g_packetListCS.Get());
         // 一次腾出 10% 的余量：否则容量到顶后每个新包都要淘汰+整表重建，
@@ -673,13 +675,17 @@ void AppendPacketAndShow(const PACKET& packet) {
                 evicted = true;
             }
         }
+        if (showPacket && !evicted) {
+            // 列表可在锁外被清空；UI 不借用它拥有的缓冲区。
+            uiBytes.assign(packet.pData, packet.pData + packet.dwSize);
+        }
         g_PacketList.push_back(packet);
         displayIndex = g_PacketList.size();
     }
 
     // 只在面板可见时才往 UI 送：面板隐藏时计数由 HandlePacketWindowVisibilityChanged
     // 在打开/关闭的那一刻同步一次，不必每包都发。
-    if (AppHost::IsPacketWindowVisible()) {
+    if (showPacket) {
         if (evicted) {
             // 淘汰了队首后，内存里的下标整体前移，增量追加已对不上，整表重建一次。
             // 重建自带 g_packetUiMutex，和窗口切换触发的重建互斥。
@@ -687,7 +693,7 @@ void AppendPacketAndShow(const PACKET& packet) {
         } else {
             // 入队而不是直接下发脚本：真正的 ExecuteScript 由 UI 线程按批合并。
             UIBridge::Instance().QueuePacketEntry(MakePacketUiEntry(
-                packet.pData, packet.dwSize, packet.bSend, packet.dwTime, displayIndex));
+                uiBytes.data(), packet.dwSize, packet.bSend, packet.dwTime, displayIndex));
         }
     }
 }
@@ -1766,10 +1772,10 @@ static BOOL SendPacketImpl(
         }
     } pendingResponseGuard;
 
-    uint64_t responseSerial = 0;
+    ResponseWaiter::WaitRegistration registration{};
     const bool shouldWait = expectedOpcode != 0 && timeoutMs > 0;
     if (shouldWait) {
-        responseSerial = ResponseWaiter::BeginWait();
+        if (!ResponseWaiter::BeginWait(expectedOpcode, registration)) return FALSE;
         pendingResponseGuard.active = true;
     }
 
@@ -1837,10 +1843,9 @@ static BOOL SendPacketImpl(
             const bool received = ResponseWaiter::WaitForResponse(
                 expectedOpcode,
                 timeoutMs,
-                responseSerial,
+                registration,
                 expectedParams,
-                matchExpectedParams,
-                true);
+                matchExpectedParams);
             if (!received) {
                 return FALSE;
             }

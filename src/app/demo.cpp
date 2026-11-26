@@ -14,9 +14,12 @@
 #include <endpointvolume.h>
 #include <commctrl.h>
 #include <commdlg.h>
+#include <shlobj.h>
 #include <winhttp.h>
 #include <wininet.h>
-#include <thread>
+#include <atomic>
+#include <memory>
+#include <new>
 
 // 包含嵌入的WebView2Loader.dll数据
 #include "embedded/webview2loader_data.h"                                 
@@ -45,6 +48,26 @@ ICoreWebView2Environment* g_env = nullptr;
 ICoreWebView2Controller* g_controller = nullptr;
 ICoreWebView2* g_webview = nullptr;
 
+namespace {
+
+// WebView2 callbacks and teardown run on the window thread. A token is only
+// registered after the corresponding add call succeeds; zero is a valid token.
+struct WebViewEventRegistration {
+    EventRegistrationToken token{};
+    bool registered = false;
+};
+WebViewEventRegistration g_messageRegistration;
+WebViewEventRegistration g_navigationRegistration;
+
+enum class WebViewStartup { Environment, Controller, Navigation, Ready, Failed, Closing };
+WebViewStartup g_webViewStartup = WebViewStartup::Environment;
+constexpr UINT kWebViewStartupErrorMessage = WM_APP + 1;
+HRESULT g_webViewStartupResult = S_OK;
+const wchar_t* g_webViewStartupError = nullptr;
+bool g_webViewEnvironmentRequestPending = false;
+
+}  // namespace
+
 // WebBrowser控件相关变量
 CAxWindow g_axWindow;
 CComPtr<IWebBrowser2> g_pWebBrowser;
@@ -58,12 +81,7 @@ HWND g_hwnd_loading = nullptr;
 UINT_PTR g_loading_timer = 0;
 int g_loading_angle = 0;
 
-// 加载遮罩看门狗。
-// 遮罩是 WS_EX_TOPMOST | WS_EX_TRANSPARENT 的全窗口置顶窗口，只在 WebView2
-// 控制器创建成功的回调里销毁。环境/控制器任一环节失败，或回调根本没被调用
-// （WebView2 Runtime 缺失、用户数据目录建不出来、安全软件拦掉内存加载的
-// WebView2Loader.dll），遮罩就永久停在最上层且鼠标穿透，用户看到的是
-// 「白屏转圈 + 整个窗口点不动」。所以必须有超时兜底。
+// 初始页面导航完成之前保留遮罩。看门狗挂在主窗口，即使遮罩创建失败也能报告超时。
 constexpr UINT_PTR kOverlayWatchdogTimerId = 2;
 constexpr UINT kOverlayTimeoutMs = 15000;
 
@@ -573,110 +591,209 @@ VersionInfo ParseVersionInfo(const std::wstring& content) {
     return info;
 }
 
-// 异步检查版本更新
+namespace {
+
+constexpr DWORD kVersionRequestTimeoutMs = 10000;
+constexpr ULONGLONG kVersionDeadlineMs = 15000;
+constexpr DWORD kVersionWaitSliceMs = 50;
+constexpr DWORD kVersionReadChunkBytes = 4096;
+constexpr size_t kMaxVersionBodyBytes = 64 * 1024;
+
+struct WinHttpHandleCloser {
+    void operator()(void* handle) const noexcept { WinHttpCloseHandle(handle); }
+};
+using ScopedWinHttpHandle = std::unique_ptr<void, WinHttpHandleCloser>;
+
+struct VersionRequestState {
+    HANDLE completed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    std::atomic<DWORD> status{0};
+    std::atomic<DWORD> bytesRead{0};
+    char buffer[kVersionReadChunkBytes];
+
+    void AddRef() noexcept { ++refs; }
+    void Release() noexcept {
+        if (--refs == 0) {
+            delete this;
+        }
+    }
+
+private:
+    ~VersionRequestState() { if (completed) CloseHandle(completed); }
+    std::atomic<unsigned int> refs{1};
+};
+
+struct VersionRequestStateReleaser {
+    void operator()(VersionRequestState* state) const noexcept { state->Release(); }
+};
+
+void CALLBACK VersionRequestCallback(HINTERNET, DWORD_PTR context, DWORD status,
+                                     LPVOID, DWORD infoLength) {
+    auto* state = reinterpret_cast<VersionRequestState*>(context);
+    if (!state) return;
+
+    switch (status) {
+    case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
+        // WinHTTP may still call back after WinHttpCloseHandle returns; this is its last callback.
+        state->Release();
+        break;
+    case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+        state->bytesRead.store(infoLength);
+        [[fallthrough]];
+    case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
+    case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+    case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+        state->status.store(status);
+        SetEvent(state->completed);
+        break;
+    }
+}
+
+bool AwaitVersionRequest(BOOL started, const VersionRequestState& state,
+                         DWORD expectedStatus, ULONGLONG deadline) {
+    if (!started && GetLastError() != ERROR_IO_PENDING) return false;
+    while (!ManagedThread::StopRequested()) {
+        const ULONGLONG now = GetTickCount64();
+        if (now >= deadline) return false;
+        const ULONGLONG remaining = deadline - now;
+        const DWORD waitMs = remaining < kVersionWaitSliceMs ?
+            static_cast<DWORD>(remaining) : kVersionWaitSliceMs;
+        const DWORD wait = WaitForSingleObject(state.completed, waitMs);
+        if (wait != WAIT_TIMEOUT) {
+            return wait == WAIT_OBJECT_0 && !ManagedThread::StopRequested() &&
+                   state.status.load() == expectedStatus;
+        }
+    }
+    return false;
+}
+
+bool ReadVersionContentLength(HINTERNET request, size_t& expectedBytes) {
+    // A length over the cap, an overflowing length or an invalid value is not an absent header.
+    constexpr size_t kLengthHeaderChars = 32;
+    wchar_t header[kLengthHeaderChars]{};
+    DWORD headerSize = static_cast<DWORD>(sizeof(header));
+    if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX,
+                             header, &headerSize, WINHTTP_NO_HEADER_INDEX)) {
+        return GetLastError() == ERROR_WINHTTP_HEADER_NOT_FOUND;
+    }
+
+    size_t parsed = 0;
+    const size_t chars = headerSize / sizeof(wchar_t);
+    if (chars == 0 || chars >= kLengthHeaderChars) return false;
+    for (size_t i = 0; i < chars; ++i) {
+        if (header[i] < L'0' || header[i] > L'9') return false;
+        parsed = parsed * 10 + static_cast<size_t>(header[i] - L'0');
+        if (parsed > kMaxVersionBodyBytes) return false;
+    }
+    expectedBytes = parsed;
+    return true;
+}
+
+bool FetchVersionBody(std::wstring& response) {
+    if (ManagedThread::StopRequested()) return false;
+    const ULONGLONG deadline = GetTickCount64() + kVersionDeadlineMs;
+    ScopedWinHttpHandle session(WinHttpOpen(L"KBWebUI/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                            WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS,
+                                            WINHTTP_FLAG_ASYNC));
+    if (!session || !WinHttpSetTimeouts(session.get(), kVersionRequestTimeoutMs,
+            kVersionRequestTimeoutMs, kVersionRequestTimeoutMs, kVersionRequestTimeoutMs)) return false;
+
+    URL_COMPONENTSW urlComp{};
+    urlComp.dwStructSize = sizeof(urlComp);
+    urlComp.dwHostNameLength = static_cast<DWORD>(-1);
+    urlComp.dwUrlPathLength = static_cast<DWORD>(-1);
+    if (!WinHttpCrackUrl(VERSION_CHECK_URL, 0, 0, &urlComp) ||
+        urlComp.nScheme != INTERNET_SCHEME_HTTPS) return false;
+
+    const std::wstring hostName(urlComp.lpszHostName, urlComp.dwHostNameLength);
+    const std::wstring urlPath(urlComp.lpszUrlPath, urlComp.dwUrlPathLength);
+    ScopedWinHttpHandle connection(WinHttpConnect(session.get(), hostName.c_str(), urlComp.nPort, 0));
+    if (!connection || ManagedThread::StopRequested()) return false;
+
+    std::unique_ptr<VersionRequestState, VersionRequestStateReleaser> state(new VersionRequestState);
+    if (!state->completed) return false;
+    ScopedWinHttpHandle request(WinHttpOpenRequest(connection.get(), L"GET", urlPath.c_str(),
+        nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
+    if (!request) return false;
+
+    if (WinHttpSetStatusCallback(request.get(), VersionRequestCallback,
+            WINHTTP_CALLBACK_FLAG_SENDREQUEST_COMPLETE | WINHTTP_CALLBACK_FLAG_HEADERS_AVAILABLE |
+            WINHTTP_CALLBACK_FLAG_READ_COMPLETE | WINHTTP_CALLBACK_FLAG_REQUEST_ERROR |
+            WINHTTP_CALLBACK_FLAG_HANDLES, 0) == WINHTTP_INVALID_STATUS_CALLBACK) return false;
+
+    DWORD_PTR context = reinterpret_cast<DWORD_PTR>(state.get());
+    state->AddRef();
+    if (!WinHttpSetOption(request.get(), WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context))) {
+        state->Release();
+        return false;
+    }
+
+    // Keep system certificate and hostname validation. On stop/deadline, closing the
+    // asynchronous request cancels outstanding I/O, and the callback owns the buffer until then.
+    if (ManagedThread::StopRequested() ||
+        !AwaitVersionRequest(WinHttpSendRequest(request.get(), WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+            WINHTTP_NO_REQUEST_DATA, 0, 0, context), *state,
+            WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE, deadline) ||
+        !AwaitVersionRequest(WinHttpReceiveResponse(request.get(), nullptr), *state,
+            WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE, deadline)) return false;
+
+    DWORD httpStatus = 0;
+    DWORD statusSize = sizeof(httpStatus);
+    if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            WINHTTP_HEADER_NAME_BY_INDEX, &httpStatus, &statusSize, WINHTTP_NO_HEADER_INDEX) ||
+        httpStatus != HTTP_STATUS_OK) return false;
+
+    constexpr size_t kUnknownVersionLength = kMaxVersionBodyBytes + 1;
+    size_t expectedBytes = kUnknownVersionLength;
+    if (!ReadVersionContentLength(request.get(), expectedBytes)) return false;
+
+    std::string body;
+    for (;;) {
+        if (ManagedThread::StopRequested() || GetTickCount64() >= deadline) return false;
+        // At the limit, read at most one more byte to distinguish EOF from an oversized body.
+        const size_t remainingWithProbe = kMaxVersionBodyBytes - body.size() + 1;
+        const DWORD toRead = remainingWithProbe < kVersionReadChunkBytes ?
+            static_cast<DWORD>(remainingWithProbe) : kVersionReadChunkBytes;
+        if (!AwaitVersionRequest(WinHttpReadData(request.get(), state->buffer, toRead, nullptr),
+                *state, WINHTTP_CALLBACK_STATUS_READ_COMPLETE, deadline)) return false;
+        const DWORD bytesRead = state->bytesRead.load();
+        if (bytesRead == 0) break;
+        if (bytesRead > toRead || bytesRead > kMaxVersionBodyBytes - body.size()) return false;
+        body.append(state->buffer, bytesRead);
+        if (expectedBytes != kUnknownVersionLength && body.size() > expectedBytes) return false;
+    }
+    if (body.empty() || (expectedBytes != kUnknownVersionLength && body.size() != expectedBytes) ||
+        ManagedThread::StopRequested()) return false;
+
+    // Decode only the complete response: a UTF-8 code point can span WinHTTP reads.
+    const int bodyBytes = static_cast<int>(body.size());
+    const int wideChars = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, body.data(), bodyBytes,
+                                               nullptr, 0);
+    if (wideChars <= 0) return false;
+    response.resize(static_cast<size_t>(wideChars));
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, body.data(), bodyBytes,
+                            response.data(), wideChars) != wideChars) return false;
+    if (response.front() == L'\uFEFF') response.erase(0, 1);
+    return !response.empty() && response.find(L'\0') == std::wstring::npos;
+}
+
+}  // namespace
+
 void CheckForUpdatesAsync() {
-    // 走受管线程：一次性网络请求，退出流程 JoinAll 会等它读完。
-    // 裸 std::thread 在函数结束时析构，joinable 状态下析构直接 terminate。
     ManagedThread::Start(L"update_check", []() {
-        HINTERNET hSession = nullptr;
-        HINTERNET hConnect = nullptr;
-        HINTERNET hRequest = nullptr;
-        do {
-            // 初始化 WinHTTP
-            hSession = WinHttpOpen(
-                L"KBWebUI/1.0",
-                WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                WINHTTP_NO_PROXY_NAME,
-                WINHTTP_NO_PROXY_BYPASS,
-                0
-            );
-            
-            if (!hSession) break;
-            
-            // 设置超时时间（10秒）
-            WinHttpSetTimeouts(hSession, 10000, 10000, 10000, 10000);
-            
-            // 解析 URL
-            URL_COMPONENTSW urlComp = {0};
-            urlComp.dwStructSize = sizeof(URL_COMPONENTSW);
-            urlComp.dwSchemeLength = (DWORD)-1;
-            urlComp.dwHostNameLength = (DWORD)-1;
-            urlComp.dwUrlPathLength = (DWORD)-1;
-            
-            if (!WinHttpCrackUrl(VERSION_CHECK_URL, 0, 0, &urlComp)) {
-                break;
-            }
-
-            std::wstring hostName(urlComp.lpszHostName, urlComp.dwHostNameLength);
-            std::wstring urlPath(urlComp.lpszUrlPath, urlComp.dwUrlPathLength);
-            
-            hConnect = WinHttpConnect(hSession, hostName.c_str(), urlComp.nPort, 0);
-            if (!hConnect) break;
-            
-            // 创建请求（支持 HTTPS）
-            DWORD flags = 0;
-            if (urlComp.nScheme == INTERNET_SCHEME_HTTPS) {
-                flags = WINHTTP_FLAG_SECURE;
-            }
-            
-            hRequest = WinHttpOpenRequest(hConnect, L"GET", urlPath.c_str(),
-                nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
-
-            if (!hRequest) break;
-
-            // 证书与域名一律按系统信任链校验：这里曾经写过
-            // WINHTTP_OPTION_SECURITY_FLAGS 关掉 UNKNOWN_CA / CERT_DATE_INVALID / CERT_CN_INVALID，
-            // 等于允许任意中间人替换 data.txt，进而伪造版本公告与下载地址（UPDATE_DOWNLOAD_URL
-            // 是跟着公告下发给前端的）。更新检查是唯一会把外部文本变成 UI 文案的通道，
-            // 不能为了「证书过期时也能更新」牺牲它。
-
-            // 发送请求
-            if (!WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) {
-                break;
-            }
-            
-            // 接收响应
-            if (!WinHttpReceiveResponse(hRequest, nullptr)) {
-                break;
-            }
-
-            // 读取响应数据
-            std::wstring response;
-            DWORD bytesRead = 0;
-            BYTE buffer[4096];
-            
-            while (WinHttpReadData(hRequest, buffer, sizeof(buffer), &bytesRead) && bytesRead > 0) {
-                int len = MultiByteToWideChar(CP_UTF8, 0, (char*)buffer, bytesRead, nullptr, 0);
-                if (len > 0) {
-                    std::wstring temp(len, 0);
-                    MultiByteToWideChar(CP_UTF8, 0, (char*)buffer, bytesRead, &temp[0], len);
-                    response += temp;
-                }
-            }
-
-            // 解析版本信息
-            VersionInfo versionInfo = ParseVersionInfo(response);
-
-            // 检查是否需要更新（使用容差避免浮点数精度问题）
-            constexpr float VERSION_EPSILON = 0.001f;
-            if (versionInfo.latestVersion > CURRENT_VERSION + VERSION_EPSILON) {
-                // 需要更新，构造 JavaScript 代码显示更新对话框
-                std::wstring script =
-                    L"if(window.showUpdateDialog) { window.showUpdateDialog({"
-                    L"version: " + std::to_wstring(versionInfo.latestVersion) +
-                    L",announcement: \"" + UIBridge::EscapeJsonString(versionInfo.announcement) +
-                    L"\",updateContent: \"" + UIBridge::EscapeJsonString(versionInfo.updateContent) +
-                    L"\",downloadUrl: \"" + std::wstring(UPDATE_DOWNLOAD_URL) +
-                    L"\"}); }";
-                PostScriptToUI(script);
-            }
-            
-        } while (false);
-
-        // 清理资源
-        if (hRequest) WinHttpCloseHandle(hRequest);
-        if (hConnect) WinHttpCloseHandle(hConnect);
-        if (hSession) WinHttpCloseHandle(hSession);
+        std::wstring response;
+        if (!FetchVersionBody(response) || ManagedThread::StopRequested()) return;
+        const VersionInfo versionInfo = ParseVersionInfo(response);
+        constexpr float VERSION_EPSILON = 0.001f;
+        if (versionInfo.latestVersion > CURRENT_VERSION + VERSION_EPSILON) {
+            const std::wstring script =
+                L"if(window.showUpdateDialog) { window.showUpdateDialog({"
+                L"version: " + std::to_wstring(versionInfo.latestVersion) +
+                L",announcement: \"" + UIBridge::EscapeJsonString(versionInfo.announcement) +
+                L"\",updateContent: \"" + UIBridge::EscapeJsonString(versionInfo.updateContent) +
+                L"\",downloadUrl: \"" + std::wstring(UPDATE_DOWNLOAD_URL) +
+                L"\"}); }";
+            if (!ManagedThread::StopRequested()) PostScriptToUI(script);
+        }
     });
 }
 
@@ -797,7 +914,6 @@ bool LoadWebView2LoaderFromMemory()
     g_webView2LoaderModule = MemoryLoadLibrary((const void*)g_WebView2LoaderData, g_WebView2LoaderSize);
     if (!g_webView2LoaderModule)
     {
-        MessageBoxW(nullptr, L"Failed to load WebView2Loader.dll from memory", L"Error", MB_OK);
         return false;
     }
     
@@ -807,7 +923,6 @@ bool LoadWebView2LoaderFromMemory()
     
     if (!g_pfnCreateCoreWebView2EnvironmentWithOptions)
     {
-        MessageBoxW(nullptr, L"Failed to get CreateCoreWebView2EnvironmentWithOptions function", L"Error", MB_OK);
         MemoryFreeLibrary(g_webView2LoaderModule);
         g_webView2LoaderModule = nullptr;
         return false;
@@ -819,9 +934,61 @@ bool LoadWebView2LoaderFromMemory()
 // 无边框模式：本项目只以无边框方式运行，没有切换入口，所以是常量而不是开关。
 constexpr bool kIsBorderless = true;
 
-// 遮罩的创建/销毁成对出现，销毁的实现排在窗口过程之后，
-// 这里先声明，供看门狗分支和 WebView2 各失败分支统一调用。
+// 遮罩销毁的实现排在遮罩窗口过程之后。
 void DestroyLoadingOverlay();
+
+namespace {
+
+void ReleaseWebView() {
+    if (g_webview && g_navigationRegistration.registered) {
+        g_webview->remove_NavigationCompleted(g_navigationRegistration.token);
+    }
+    if (g_webview && g_messageRegistration.registered) {
+        g_webview->remove_WebMessageReceived(g_messageRegistration.token);
+    }
+    g_navigationRegistration = {};
+    g_messageRegistration = {};
+
+    if (g_controller) g_controller->Close();
+    if (g_webview) { g_webview->Release(); g_webview = nullptr; }
+    if (g_controller) { g_controller->Release(); g_controller = nullptr; }
+    if (g_env) { g_env->Release(); g_env = nullptr; }
+}
+
+void StopWebViewStartup(HWND window) {
+    if (window) KillTimer(window, kOverlayWatchdogTimerId);
+    DestroyLoadingOverlay();
+}
+
+HRESULT FailWebViewStartup(HRESULT result, const wchar_t* stage) {
+    if (g_webViewStartup == WebViewStartup::Environment ||
+        g_webViewStartup == WebViewStartup::Controller ||
+        g_webViewStartup == WebViewStartup::Navigation) {
+        g_webViewStartup = WebViewStartup::Failed;
+        const HWND window = g_hWnd.load();
+        StopWebViewStartup(window);
+        // A modal dialog or controller shutdown inside a WebView2 callback can reenter it.
+        g_webViewStartupResult = result;
+        g_webViewStartupError = stage;
+        PostMessageW(window, kWebViewStartupErrorMessage, 0, 0);
+    }
+    return result;
+}
+
+HRESULT GetWebViewProfilePath(std::wstring& path) {
+    PWSTR localAppData = nullptr;
+    const HRESULT result = SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE,
+                                                nullptr, &localAppData);
+    const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> folder(localAppData, CoTaskMemFree);
+    if (FAILED(result)) return result;
+    if (!folder || !*folder.get()) return E_UNEXPECTED;
+    // Reuse an app-specific profile rather than leaking a temporary Chromium tree per run.
+    // WebView2 owns its files; do not remove the folder while a browser process may still hold it.
+    path = std::wstring(folder.get()) + L"\\KBWebUI.WebView2";
+    return S_OK;
+}
+
+}  // namespace
 
 // 加载遮罩窗口过程
 LRESULT CALLBACK LoadingWindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -835,20 +1002,6 @@ LRESULT CALLBACK LoadingWindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
             g_loading_angle = (g_loading_angle + 10) % 360;
             // 使用 FALSE 避免背景擦除闪烁
             InvalidateRect(hWnd, nullptr, FALSE);
-        }
-        else if (wParam == kOverlayWatchdogTimerId)
-        {
-            // 到点还没走到 DestroyLoadingOverlay，说明 WebView2 这条链断了。
-            // 先把自己撤掉让窗口能操作，再提示原因，不要留一块点不动的置顶白板。
-            KillTimer(hWnd, kOverlayWatchdogTimerId);
-            DestroyLoadingOverlay();
-            MessageBoxW(g_hWnd,
-                L"WebView2 界面初始化超时，主界面未能加载。\n\n"
-                L"常见原因：\n"
-                L"1. 系统缺少 Microsoft Edge WebView2 Runtime；\n"
-                L"2. 安全软件拦截了程序加载 WebView2Loader.dll；\n"
-                L"3. 用户数据目录（%TEMP%\\WV2*.tmp）创建失败或磁盘不可写。",
-                L"界面加载失败", MB_OK | MB_ICONWARNING);
         }
         return 0;
         
@@ -1005,9 +1158,6 @@ void CreateLoadingOverlay()
         // 设置定时器更新动画
         g_loading_timer = SetTimer(g_hwnd_loading, 1, 16, nullptr);
 
-        // 看门狗：无论 WebView2 走哪条失败路径，遮罩都不会赖着不走。
-        SetTimer(g_hwnd_loading, kOverlayWatchdogTimerId, kOverlayTimeoutMs, nullptr);
-        
         // 显示遮罩窗口
         ShowWindow(g_hwnd_loading, SW_SHOW);
         UpdateWindow(g_hwnd_loading);
@@ -1026,7 +1176,6 @@ void DestroyLoadingOverlay()
     // 定时器属于窗口，DestroyWindow 时会自动清掉，这里显式 Kill 只为
     // 避免销毁过程中的 WM_TIMER 重入。
     KillTimer(g_hwnd_loading, 1);
-    KillTimer(g_hwnd_loading, kOverlayWatchdogTimerId);
     g_loading_timer = 0;
 
     DestroyWindow(g_hwnd_loading);
@@ -1049,7 +1198,26 @@ LRESULT CALLBACK WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
         // 清理资源
         DestroyWindow(hWnd);
         break;
+    case WM_TIMER:
+        if (wParam == kOverlayWatchdogTimerId) {
+            FailWebViewStartup(HRESULT_FROM_WIN32(ERROR_TIMEOUT),
+                L"WebView2 界面初始化超时（请检查 Runtime 和用户数据目录）。");
+            return 0;
+        }
+        break;
+    case kWebViewStartupErrorMessage:
+        if (g_webViewStartup == WebViewStartup::Failed && g_webViewStartupError) {
+            wchar_t message[256]{};
+            swprintf_s(message, L"%ls\nHRESULT: 0x%08lX", g_webViewStartupError,
+                       static_cast<unsigned long>(g_webViewStartupResult));
+            g_webViewStartupError = nullptr;
+            ReleaseWebView();
+            MessageBoxW(hWnd, message, L"界面加载失败", MB_OK | MB_ICONWARNING);
+        }
+        return 0;
     case WM_DESTROY: {
+        g_webViewStartup = WebViewStartup::Closing;
+        StopWebViewStartup(hWnd);
         // 顺序很重要：活动线程还在用 SendPacket / 原始发包函数，必须先让它们退出，
         // 再拆拦截与 hook，最后才清理封包列表与解析器。
         ManagedThread::RequestStopAll();
@@ -1078,27 +1246,8 @@ LRESULT CALLBACK WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
             SetWindowRgnRecursive(g_hwnd_webbrowser, NULL, TRUE);
         }
         
-        // 释放 WebView2 资源
-        if (g_controller) {
-            g_controller->Close();
-            g_controller->Release();
-            g_controller = nullptr;
-        }
-        if (g_webview) {
-            g_webview->Release();
-            g_webview = nullptr;
-        }
-        if (g_env) {
-            g_env->Release();
-            g_env = nullptr;
-        }
-        
-        // 释放内存加载的 DLL
-        if (g_webView2LoaderModule) {
-            MemoryFreeLibrary(g_webView2LoaderModule);
-            g_webView2LoaderModule = nullptr;
-        }
-        
+        ReleaseWebView();
+
         PostQuitMessage(0);
         break;
     }
@@ -1190,187 +1339,163 @@ LRESULT CALLBACK WindowProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-// WebView2 环境创建完成回调类
-class CreateEnvironmentCompletedHandler : public ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler
-{
-private:
-    ULONG m_refCount;
+namespace {
+
+template<class Interface>
+class WebViewHandler : public Interface {
 public:
-    CreateEnvironmentCompletedHandler() : m_refCount(1) {}
-    ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&m_refCount); }
-    ULONG STDMETHODCALLTYPE Release() override { 
-        ULONG count = InterlockedDecrement(&m_refCount);
-        if (count == 0) {
-            delete this;
-        }
-        return count;
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG refs = --refs_;
+        if (!refs) delete this;
+        return refs;
     }
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
-        if (!ppvObject) return E_POINTER;
-        if (riid == IID_IUnknown || riid == IID_ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler) {
-            *ppvObject = this;
-            AddRef();
-            return S_OK;
-        }
-        return E_NOINTERFACE;
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** result) override {
+        if (!result) return E_POINTER;
+        *result = nullptr;
+        if (iid != IID_IUnknown && iid != __uuidof(Interface)) return E_NOINTERFACE;
+        *result = static_cast<Interface*>(this);
+        AddRef();
+        return S_OK;
     }
-    
-    HRESULT STDMETHODCALLTYPE Invoke(HRESULT result, ICoreWebView2Environment* env) override
-    {
-        if (FAILED(result))
-        {
-            MessageBoxW(nullptr, L"Failed to create WebView2 environment", L"Error", MB_OK);
-            // 环境建不起来，后续控制器回调永远不会来，遮罩必须在这里撤掉。
-            DestroyLoadingOverlay();
-            return result;
+
+protected:
+    virtual ~WebViewHandler() = default;
+
+private:
+    std::atomic<ULONG> refs_{1};
+};
+
+class NavigationCompletedHandler final
+    : public WebViewHandler<ICoreWebView2NavigationCompletedEventHandler> {
+public:
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2* sender,
+                                     ICoreWebView2NavigationCompletedEventArgs* args) override {
+        if (g_webViewStartup != WebViewStartup::Navigation || sender != g_webview) return S_OK;
+        BOOL succeeded = FALSE;
+        const HRESULT result = args ? args->get_IsSuccess(&succeeded) : E_POINTER;
+        if (FAILED(result) || !succeeded) {
+            return FailWebViewStartup(FAILED(result) ? result : E_FAIL, L"初始页面导航失败。");
         }
 
-        g_env = env;
-        env->AddRef();
-
-        // WebView2 控制器创建完成回调类
-        class CreateControllerCompletedHandler : public ICoreWebView2CreateCoreWebView2ControllerCompletedHandler
-        {
-        private:
-            ULONG m_refCount;
-        public:
-            CreateControllerCompletedHandler() : m_refCount(1) {}
-            ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&m_refCount); }
-            ULONG STDMETHODCALLTYPE Release() override { 
-                ULONG count = InterlockedDecrement(&m_refCount);
-                if (count == 0) {
-                    delete this;
-                }
-                return count;
-            }
-            HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
-                if (!ppvObject) return E_POINTER;
-                if (riid == IID_IUnknown || riid == IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler) {
-                    *ppvObject = this;
-                    AddRef();
-                    return S_OK;
-                }
-                return E_NOINTERFACE;
-            }
-            
-            HRESULT STDMETHODCALLTYPE Invoke(HRESULT result, ICoreWebView2Controller* controller) override
-            {
-                if (FAILED(result))
-                {
-                    MessageBoxW(nullptr, L"Failed to create WebView2 controller", L"Error", MB_OK);
-                    DestroyLoadingOverlay();
-                    return result;
-                }
-
-                g_controller = controller;
-                controller->AddRef();
-
-                // 获取 WebView2 界面
-                ICoreWebView2* webview = nullptr;
-                const HRESULT webviewResult = g_controller->get_CoreWebView2(&webview);
-                if (FAILED(webviewResult) || !webview) {
-                    if (webview) {
-                        webview->Release();
-                    }
-                    MessageBoxW(nullptr, L"Failed to get WebView2 interface", L"Error", MB_OK);
-                    DestroyLoadingOverlay();
-                    return FAILED(webviewResult) ? webviewResult : E_NOINTERFACE;
-                }
-                g_webview = webview;
-
-                // 将WebView2边界扩展到整个主窗口，确保HTML元素可以显示在WebBrowser上方
-                RECT bounds;
-                GetClientRect(g_hWnd, &bounds);
-                
-                // 恢复WebView2覆盖整个主窗口，确保HTML元素可以显示在WebBrowser上方
-                g_controller->put_Bounds(bounds);
-                
-
-                // 确保WebView2控件显示在所有窗口最前面
-                EnsureWebView2OnTop();
-
-                // 注册消息处理逻辑
-                {
-                    g_webview->add_WebMessageReceived(CreateWebMessageHandler(), nullptr);
-                }
-
-                // 注册NavigationCompleted事件处理器，用于在页面加载完成后发送BOSS列表
-                {
-                    class NavigationCompletedHandler : public ICoreWebView2NavigationCompletedEventHandler
-                    {
-                    private:
-                        ULONG m_refCount;
-                    public:
-                        NavigationCompletedHandler() : m_refCount(1) {}
-                        ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&m_refCount); }
-                        ULONG STDMETHODCALLTYPE Release() override { 
-                            ULONG count = InterlockedDecrement(&m_refCount);
-                            if (count == 0) {
-                                delete this;
-                            }
-                            return count;
-                        }
-                        HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
-                            if (!ppvObject) return E_POINTER;
-                            if (riid == IID_IUnknown || riid == IID_ICoreWebView2NavigationCompletedEventHandler) {
-                                *ppvObject = this;
-                                AddRef();
-                                return S_OK;
-                            }
-                            return E_NOINTERFACE;
-                        }
-                        
-                        HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) override
-                        {
-                            (void)sender;
-                            (void)args;
-                            // 页面加载完成后，发送BOSS列表到UI
-                            PacketParser::SendBossListToUI();
-                            // 同步主线任务清单，供任务区面板动态渲染
-                            PushStoryTaskDefinitionToUi();
-                            return S_OK;
-                        }
-                    };
-                    
-                    g_webview->add_NavigationCompleted(new NavigationCompletedHandler(), nullptr);
-                }
-
-                // 使用嵌入的HTML内容
-                std::wstring html_content = Utf8ToWide(g_html_content);
-                g_webview->NavigateToString(html_content.c_str());
-
-                // 启动异步版本检查
-                CheckForUpdatesAsync();
-
-                // 销毁加载遮罩窗口
-                DestroyLoadingOverlay();
-
-                return S_OK;
-            }
-        };
-        
-        // 创建 WebView2 控制器
-        // 同步失败时回调不会被调用，handler 必须在这里自己放掉，否则泄漏。
-        // Release 里 m_refCount 归零会 delete this，所以调用点之后不能再碰它。
-        CreateControllerCompletedHandler* create_controller_handler = new CreateControllerCompletedHandler();
-        const HRESULT controllerHr = g_env->CreateCoreWebView2Controller(g_hWnd, create_controller_handler);
-        if (FAILED(controllerHr))
-        {
-            // 成功路径上 WebView2 会持有引用并在回调后释放，这里只处理同步失败。
-            create_controller_handler->Release();
-            MessageBoxW(g_hWnd,
-                L"Failed to request WebView2 controller creation",
-                L"Error", MB_OK);
-            DestroyLoadingOverlay();
-            return controllerHr;
-        }
-
-        // 同上：成功时把本地引用交还给 WebView2 的引用计数。
-        create_controller_handler->Release();
-
+        g_webViewStartup = WebViewStartup::Ready;
+        StopWebViewStartup(g_hWnd.load());
+        PacketParser::SendBossListToUI();
+        PushStoryTaskDefinitionToUi();
+        CheckForUpdatesAsync();
         return S_OK;
     }
 };
+
+class CreateControllerCompletedHandler final
+    : public WebViewHandler<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler> {
+public:
+    HRESULT STDMETHODCALLTYPE Invoke(HRESULT result, ICoreWebView2Controller* controller) override {
+        if (g_webViewStartup != WebViewStartup::Controller) {
+            if (controller) controller->Close();
+            return S_OK;
+        }
+        if (FAILED(result) || !controller) {
+            return FailWebViewStartup(FAILED(result) ? result : E_NOINTERFACE,
+                                      L"创建 WebView2 控制器失败。");
+        }
+
+        controller->AddRef();
+        g_controller = controller;
+        CComPtr<ICoreWebView2> webview;
+        result = controller->get_CoreWebView2(&webview);
+        if (FAILED(result) || !webview) {
+            return FailWebViewStartup(FAILED(result) ? result : E_NOINTERFACE,
+                                      L"获取 WebView2 接口失败。");
+        }
+        g_webview = webview.Detach();
+
+        RECT bounds{};
+        if (!GetClientRect(g_hWnd.load(), &bounds)) {
+            return FailWebViewStartup(E_FAIL, L"读取主窗口范围失败。");
+        }
+        result = controller->put_Bounds(bounds);
+        if (FAILED(result)) return FailWebViewStartup(result, L"设置 WebView2 显示范围失败。");
+        EnsureWebView2OnTop();
+
+        // The factory and new each return a caller-owned reference, even if add fails.
+        CComPtr<ICoreWebView2WebMessageReceivedEventHandler> messageHandler;
+        messageHandler.Attach(CreateWebMessageHandler());
+        if (!messageHandler) return FailWebViewStartup(E_OUTOFMEMORY, L"创建 WebView2 消息处理器失败。");
+        result = g_webview->add_WebMessageReceived(messageHandler, &g_messageRegistration.token);
+        if (FAILED(result)) return FailWebViewStartup(result, L"注册 WebView2 消息事件失败。");
+        g_messageRegistration.registered = true;
+
+        CComPtr<ICoreWebView2NavigationCompletedEventHandler> navigationHandler;
+        navigationHandler.Attach(new (std::nothrow) NavigationCompletedHandler);
+        if (!navigationHandler) return FailWebViewStartup(E_OUTOFMEMORY, L"创建 WebView2 导航处理器失败。");
+        result = g_webview->add_NavigationCompleted(navigationHandler, &g_navigationRegistration.token);
+        if (FAILED(result)) return FailWebViewStartup(result, L"注册 WebView2 导航事件失败。");
+        g_navigationRegistration.registered = true;
+
+        const std::wstring html = Utf8ToWide(g_html_content);
+        if (html.empty()) return FailWebViewStartup(E_FAIL, L"读取内嵌页面失败。");
+        g_webViewStartup = WebViewStartup::Navigation;
+        result = g_webview->NavigateToString(html.c_str());
+        if (FAILED(result)) return FailWebViewStartup(result, L"启动初始页面导航失败。");
+        return S_OK;
+    }
+};
+
+class CreateEnvironmentCompletedHandler final
+    : public WebViewHandler<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler> {
+public:
+    HRESULT STDMETHODCALLTYPE Invoke(HRESULT result, ICoreWebView2Environment* env) override {
+        g_webViewEnvironmentRequestPending = false;
+        if (g_webViewStartup != WebViewStartup::Environment) return S_OK;
+        if (FAILED(result) || !env) {
+            return FailWebViewStartup(FAILED(result) ? result : E_NOINTERFACE,
+                                      L"创建 WebView2 环境失败（请检查 Runtime 和用户数据目录）。");
+        }
+        env->AddRef();
+        g_env = env;
+
+        CComPtr<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler> handler;
+        handler.Attach(new (std::nothrow) CreateControllerCompletedHandler);
+        if (!handler) return FailWebViewStartup(E_OUTOFMEMORY, L"创建 WebView2 控制器回调失败。");
+        g_webViewStartup = WebViewStartup::Controller;
+        result = env->CreateCoreWebView2Controller(g_hWnd.load(), handler);
+        if (FAILED(result)) return FailWebViewStartup(result, L"请求创建 WebView2 控制器失败。");
+        return S_OK;
+    }
+};
+
+void StartWebView(HWND window) {
+    if (!SetTimer(window, kOverlayWatchdogTimerId, kOverlayTimeoutMs, nullptr)) {
+        FailWebViewStartup(E_FAIL, L"无法启动 WebView2 初始化看门狗。");
+        return;
+    }
+    if (!LoadWebView2LoaderFromMemory()) {
+        FailWebViewStartup(E_FAIL, L"无法加载 WebView2Loader.dll。");
+        return;
+    }
+    std::wstring profilePath;
+    const HRESULT result = GetWebViewProfilePath(profilePath);
+    if (FAILED(result)) {
+        FailWebViewStartup(result, L"无法获取 WebView2 用户数据目录。");
+        return;
+    }
+    CComPtr<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler> handler;
+    handler.Attach(new (std::nothrow) CreateEnvironmentCompletedHandler);
+    if (!handler) {
+        FailWebViewStartup(E_OUTOFMEMORY, L"创建 WebView2 环境回调失败。");
+        return;
+    }
+    g_webViewEnvironmentRequestPending = true;
+    const HRESULT request = g_pfnCreateCoreWebView2EnvironmentWithOptions(
+        nullptr, profilePath.c_str(), nullptr, handler);
+    if (FAILED(request)) {
+        g_webViewEnvironmentRequestPending = false;
+        FailWebViewStartup(request, L"请求创建 WebView2 环境失败。");
+    }
+}
+
+}  // namespace
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
@@ -1486,78 +1611,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     
     // 确保窗口尺寸正确
     
-    // 先尝试初始化WebView2，再创建IE控件，这样WebView2会默认显示在IE控件上方
-    if (LoadWebView2LoaderFromMemory())
-    {
-        // 创建 WebView2 环境 - 使用临时目录作为用户数据文件夹
-        // 这条链上每一步都可能失败，失败就地把遮罩撤掉并提示，不留置顶白板。
-        wchar_t temp_path[MAX_PATH] = {0};
-        wchar_t user_data_folder[MAX_PATH] = {0};
-        bool envRequested = false;
+    // The request is asynchronous; the controller callback runs on this window thread.
+    StartWebView(g_hWnd.load());
 
-        if (GetTempPathW(MAX_PATH, temp_path) == 0)
-        {
-            MessageBoxW(g_hWnd, L"无法获取临时目录路径，WebView2 界面无法初始化。",
-                        L"界面加载失败", MB_OK | MB_ICONWARNING);
-        }
-        // GetTempFileNameW 会实际创建占位文件，成功返回时文件已存在，
-        // 返回值非 0 才算拿到路径；拿到后删文件、建同名目录。
-        else if (GetTempFileNameW(temp_path, L"WV2", 0, user_data_folder) == 0)
-        {
-            // 带上错误码：%TEMP% 不可写时（例如进程被降到 Low 完整性级别）
-            // 这里会返回 5（ERROR_ACCESS_DENIED），能直接看出原因。
-            const DWORD tempNameErr = GetLastError();
-            wchar_t diag[512] = {0};
-            swprintf_s(diag, L"无法在临时目录创建 WebView2 用户数据目录名。\n"
-                             L"临时目录：%s\n错误码：%lu",
-                       temp_path, static_cast<unsigned long>(tempNameErr));
-            MessageBoxW(g_hWnd, diag, L"界面加载失败", MB_OK | MB_ICONWARNING);
-        }
-        else
-        {
-            // 删除占位文件，创建目录
-            DeleteFileW(user_data_folder);
-
-            // 原实现只判断了 GetTempFileNameW，CreateDirectoryW 的返回值
-            // 完全没检查：目录没建出来也照样拿去创建环境，必然失败且无提示。
-            if (!CreateDirectoryW(user_data_folder, nullptr) &&
-                GetLastError() != ERROR_ALREADY_EXISTS)
-            {
-                MessageBoxW(g_hWnd, L"无法创建 WebView2 用户数据目录，WebView2 界面无法初始化。",
-                            L"界面加载失败", MB_OK | MB_ICONWARNING);
-            }
-            else
-            {
-                CreateEnvironmentCompletedHandler* create_env_handler = new CreateEnvironmentCompletedHandler();
-                hr = g_pfnCreateCoreWebView2EnvironmentWithOptions(
-                    nullptr, user_data_folder, nullptr, create_env_handler);
-
-                if (FAILED(hr))
-                {
-                    // 同步失败时创建完成回调不会被调用，handler 要自己放掉。
-                    create_env_handler->Release();
-                    MessageBoxW(g_hWnd, L"创建 WebView2 环境失败，WebView2 界面无法初始化。",
-                                L"界面加载失败", MB_OK | MB_ICONWARNING);
-                }
-                else
-                {
-                    envRequested = true;
-                    // 成功时 WebView2 会自己 AddRef/Release；我们持有的这一份
-                    // 必须放掉，否则 CreateEnvironmentCompletedHandler 永不回收。
-                    create_env_handler->Release();
-                }
-            }
-        }
-
-        if (!envRequested)
-        {
-            DestroyLoadingOverlay();
-        }
-    }
-    
-    // 延迟创建IE控件，确保WebView2有足够时间初始化
-    Sleep(100);
-    
     // 使用ATL的CAxWindow创建WebBrowser控件容器
     g_axWindow.Create(g_hWnd, browserRect, nullptr, WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_EX_CLIENTEDGE);
     
@@ -1604,6 +1660,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         DispatchMessageW(&msg);
     }
     if (getMessageResult == -1) {
+        // Route loop failure through WM_DESTROY so the update worker also receives stop.
+        if (const HWND window = g_hWnd.load(); IsWindow(window)) DestroyWindow(window);
         msg.wParam = 1;
     }
 
@@ -1614,18 +1672,22 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         g_hwnd_webbrowser = nullptr;
     }
     
-    // 如果 WM_DESTROY 没被调用（理论上不会），这里再清理一次
-    if (g_webview) { g_webview->Release(); g_webview = nullptr; }
-    if (g_controller) { g_controller->Release(); g_controller = nullptr; }
-    if (g_env) { g_env->Release(); g_env = nullptr; }
-    if (g_webView2LoaderModule) { MemoryFreeLibrary(g_webView2LoaderModule); g_webView2LoaderModule = nullptr; }
-
-
+    // GetMessageW failure may bypass WM_DESTROY. Stop pending startup before releasing COM.
+    g_webViewStartup = WebViewStartup::Closing;
+    StopWebViewStartup(g_hWnd.load());
+    ReleaseWebView();
 
     // 反初始化ATL模块
     _Module.Term();
     
     CoUninitialize();
+
+    // A pending environment callback may still involve loader code; let process exit unmap it.
+    if (g_webView2LoaderModule && !g_webViewEnvironmentRequestPending) {
+        MemoryFreeLibrary(g_webView2LoaderModule);
+        g_webView2LoaderModule = nullptr;
+        g_pfnCreateCoreWebView2EnvironmentWithOptions = nullptr;
+    }
 
     return (int)msg.wParam;
 }

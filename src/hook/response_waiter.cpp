@@ -45,8 +45,8 @@ void BumpCancelSerial(uint32_t opcode) {
             return;
         }
     }
-    // 新入表的 opcode：串号跟全局对齐，避免「刚入表」被 IsCancelled 读成「已取消」。
-    g_cancelTable.push_back(ResponseWaiter::CancelEntry{opcode, CancelSerialFor(0)});
+    // 尚无记录时读到的是 0，第一次取消也必须改变代际。
+    g_cancelTable.push_back(ResponseWaiter::CancelEntry{opcode, 1});
 }
 
 }  // namespace
@@ -65,6 +65,7 @@ std::atomic<uint64_t> ResponseWaiter::s_cancelSerial{0};
 void ResponseWaiter::Initialize() {
     InitializeCriticalSection(&s_cs);
     InitializeConditionVariable(&s_cv);
+    g_responseWaitShutdown.store(false);
     s_waitingCount = 0;
     s_responseSerial = 0;
     s_cancelSerial = 0;
@@ -92,20 +93,21 @@ void ResponseWaiter::Cleanup() {
     // 才进入 BeginWait/EndWait，删掉临界区的代价（UB）远大于留到进程退出。
 }
 
-uint64_t ResponseWaiter::BeginWait() {
-    if (g_responseWaitShutdown.load()) {
-        return 0;  // 停机中：让调用方立刻超时返回，不要再登记等待
-    }
+bool ResponseWaiter::BeginWait(uint32_t opcode, WaitRegistration& registration) {
     EnterCriticalSection(&s_cs);
+    if (g_responseWaitShutdown.load()) {
+        LeaveCriticalSection(&s_cs);
+        return false;
+    }
 
     const long previousWaiting = s_waitingCount.fetch_add(1);
     if (previousWaiting == 0) {
         g_responseQueue.clear();
     }
 
-    const uint64_t serial = s_responseSerial;
+    registration = {s_responseSerial, s_cancelSerial.load(), CancelSerialFor(opcode)};
     LeaveCriticalSection(&s_cs);
-    return serial;
+    return true;
 }
 
 void ResponseWaiter::EndWait() {
@@ -122,23 +124,14 @@ void ResponseWaiter::EndWait() {
 bool ResponseWaiter::WaitForResponse(
     uint32_t expectedOpcode,
     DWORD timeoutMs,
-    uint64_t baselineSerial,
+    const WaitRegistration& registration,
     uint32_t expectedParams,
-    bool matchExpectedParams,
-    bool preRegistered) {
+    bool matchExpectedParams) {
     if (expectedOpcode == 0 || timeoutMs == 0) {
         return true;  // 不等待，直接返回
     }
 
-    bool ownsRegistration = false;
-    if (!preRegistered) {
-        BeginWait();
-        ownsRegistration = true;
-    }
-
     EnterCriticalSection(&s_cs);
-    const uint64_t cancelSerial = s_cancelSerial.load();
-    const uint64_t opcodeCancelSerial = CancelSerialFor(expectedOpcode);
 
     const DWORD startTick = GetTickCount();
     bool received = false;
@@ -146,8 +139,8 @@ bool ResponseWaiter::WaitForResponse(
     while (true) {
         // 全局取消（cancelSerial 变了）或**只针对本 opcode** 的定向取消，两者都让本等待退出；
         // 其它 opcode 的定向取消不再影响这里。
-        if (cancelSerial != s_cancelSerial.load() ||
-            opcodeCancelSerial != CancelSerialFor(expectedOpcode)) {
+        if (g_responseWaitShutdown.load() || registration.cancelSerial != s_cancelSerial.load() ||
+            registration.opcodeCancelSerial != CancelSerialFor(expectedOpcode)) {
             break;
         }
 
@@ -155,7 +148,7 @@ bool ResponseWaiter::WaitForResponse(
             g_responseQueue.begin(),
             g_responseQueue.end(),
             [&](const ResponseRecord& record) {
-                if (record.serial <= baselineSerial) {
+                if (record.serial <= registration.responseSerial) {
                     return false;
                 }
 
@@ -193,10 +186,6 @@ bool ResponseWaiter::WaitForResponse(
     }
 
     LeaveCriticalSection(&s_cs);
-
-    if (ownsRegistration) {
-        EndWait();
-    }
 
     return received;
 }

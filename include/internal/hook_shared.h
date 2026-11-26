@@ -123,10 +123,15 @@ inline HANDLE CreateManagedThread(LPSECURITY_ATTRIBUTES threadAttributes,
                                   const wchar_t* name) {
     DWORD tid = 0;
     HANDLE hThread = CreateThread(threadAttributes, stackSize, startAddress, parameter,
-                                  creationFlags, &tid);
+                                  creationFlags | CREATE_SUSPENDED, &tid);
     if (hThread != nullptr) {
-        ManagedThread::AdoptThreadHandle(hThread, tid,
-                                         (name != nullptr) ? name : L"unnamed");
+        if (!ManagedThread::AdoptThreadHandle(hThread, tid, name) ||
+            ((creationFlags & CREATE_SUSPENDED) == 0 && ResumeThread(hThread) == static_cast<DWORD>(-1))) {
+            // 工作尚未开始，调用方仍拥有 parameter。
+            TerminateThread(hThread, ERROR_OPERATION_ABORTED);
+            CloseHandle(hThread);
+            return nullptr;
+        }
         if (threadId != nullptr) {
             *threadId = tid;
         }

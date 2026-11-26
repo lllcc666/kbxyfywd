@@ -87,9 +87,10 @@ void ProcessSpiritPresuresResponse(const GamePacket& packet) {
     ByteReader reader(packet.body, offset);
     const int32_t spiritCount = static_cast<int32_t>(packet.params);
 
-    g_spiritCollectState.spiritList.clear();
-
-    for (int i = 0; i < spiritCount && offset + 24 <= packet.body.size(); i++) {
+    if (spiritCount < 0 || static_cast<size_t>(spiritCount) > reader.Remaining() / (7 * sizeof(int32_t))) return;
+    std::vector<SpiritInfo> spirits;
+    spirits.reserve(static_cast<size_t>(spiritCount));
+    for (int i = 0; i < spiritCount; ++i) {
         SpiritInfo spirit;
         spirit.eggId = reader.I32();
         spirit.eggIid = reader.I32();
@@ -97,24 +98,10 @@ void ProcessSpiritPresuresResponse(const GamePacket& packet) {
         spirit.needTime = reader.I32();
         spirit.eggType = reader.I32();
         spirit.character = reader.I32();
-
-        if (offset + 4 > packet.body.size()) {
-            break;
-        }
-
-        int32_t skillCount = reader.I32();
-        if (skillCount < 0) {
-            break;
-        }
-
-        if (offset + static_cast<size_t>(skillCount) * 4 > packet.body.size()) {
-            break;
-        }
-
+        const int32_t skillCount = reader.I32();
+        if (!reader.ok() || skillCount < 0 || static_cast<size_t>(skillCount) > reader.Remaining() / sizeof(int32_t)) return;
         spirit.skillList.reserve(static_cast<size_t>(skillCount));
-        for (int32_t j = 0; j < skillCount; ++j) {
-            spirit.skillList.push_back(static_cast<uint32_t>(reader.I32()));
-        }
+        for (int32_t j = 0; j < skillCount; ++j) spirit.skillList.push_back(reader.U32());
 
         spirit.name = GetPetName(static_cast<int>(spirit.eggIid));
         if (spirit.name.empty()) spirit.name = L"妖怪ID " + std::to_wstring(spirit.eggIid);
@@ -143,15 +130,15 @@ void ProcessSpiritPresuresResponse(const GamePacket& packet) {
             spirit.skillNames.push_back(std::move(skillName));
         }
 
-        g_spiritCollectState.spiritList.push_back(spirit);
+        spirits.push_back(std::move(spirit));
     }
 
     std::wstring jsCode = L"if(window.handleSpiritCollectData) { window.handleSpiritCollectData({";
     jsCode += L"type: 'spiritList',";
     jsCode += L"data: [";
 
-    for (size_t i = 0; i < g_spiritCollectState.spiritList.size(); i++) {
-        const auto& spirit = g_spiritCollectState.spiritList[i];
+    for (size_t i = 0; i < spirits.size(); i++) {
+        const auto& spirit = spirits[i];
         jsCode += L"{eggId: " + std::to_wstring(spirit.eggId) + L",";
         jsCode += L"eggIid: " + std::to_wstring(spirit.eggIid) + L",";
         jsCode += L"eggType: " + std::to_wstring(spirit.eggType) + L",";
@@ -178,12 +165,13 @@ void ProcessSpiritPresuresResponse(const GamePacket& packet) {
             }
         }
         jsCode += L"]}";
-        if (i < g_spiritCollectState.spiritList.size() - 1) {
+        if (i < spirits.size() - 1) {
             jsCode += L",";
         }
     }
 
     jsCode += L"]}); }";
+    g_spiritCollectState.spiritList = std::move(spirits);
     PostScriptToUI(jsCode);
 }
 
@@ -229,9 +217,7 @@ void ProcessSpiritCollectResponse(const GamePacket& packet) {
 
         int32_t recordType = reader.I32();
         std::string jsonText;
-        if (!ReadPacketString(body, packet.body.size(), offset, jsonText)) {
-            jsonText.clear();
-        }
+        if (!ReadPacketString(body, packet.body.size(), offset, jsonText)) return;
 
         std::wstring jsCode = L"if(window.handleSpiritCollectData) { window.handleSpiritCollectData({";
         jsCode += L"type: 'history',";
@@ -262,8 +248,8 @@ void ProcessSpiritSendSpiritResponse(const GamePacket& packet) {
     const BYTE* body = packet.body.data();
     size_t offset = 0;
     ByteReader reader(packet.body, offset);
-    if (offset + 8 > packet.body.size()) {
-        NotifySpiritSuccess(L"精魄赠送成功");
+    if (!reader.CanRead(2 * sizeof(int32_t))) {
+        NotifySpiritAlert(L"精魄赠送结果返回不完整，无法确认");
         return;
     }
 
@@ -274,7 +260,7 @@ void ProcessSpiritSendSpiritResponse(const GamePacket& packet) {
     if (ReadPacketString(body, packet.body.size(), offset, friendNameUtf8)) {
         NotifySpiritSuccess(L"精魄已成功赠送给【" + Utf8ToWide(friendNameUtf8) + L"】");
     } else {
-        NotifySpiritSuccess(L"精魄赠送成功");
+        NotifySpiritAlert(L"精魄赠送结果返回不完整，无法确认");
     }
 }
 

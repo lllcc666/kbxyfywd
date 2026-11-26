@@ -92,14 +92,30 @@ if(MSVC)
         PROPERTIES COMPILE_OPTIONS "/W0")
 endif()
 
-# 设置 vcpkg 路径（本机绝对路径，换机器须修改）
-set(VCPKG_ROOT "d:/AItrace/CE/.trae/vcpkg-master")
-set(VCPKG_INCLUDE_DIR "${VCPKG_ROOT}/installed/x64-windows/include")
-set(VCPKG_LIB_DIR "${VCPKG_ROOT}/installed/x64-windows/lib")
+# 优先使用 -DVCPKG_ROOT；新构建目录未显式设置时，从环境变量初始化缓存。
+set(VCPKG_ROOT "$ENV{VCPKG_ROOT}" CACHE PATH "vcpkg root containing installed/x64-windows")
+if(NOT VCPKG_ROOT)
+    message(FATAL_ERROR "Set -DVCPKG_ROOT=<path> or the VCPKG_ROOT environment variable to your vcpkg root.")
+endif()
+set(VCPKG_INSTALLED_DIR "${VCPKG_ROOT}/installed/x64-windows")
+set(VCPKG_INCLUDE_DIR "${VCPKG_INSTALLED_DIR}/include")
+set(VCPKG_MEMORYMODULE_LIB "${VCPKG_INSTALLED_DIR}/lib/MemoryModule.lib")
+set(VCPKG_WEBVIEW2_LOADER "${VCPKG_INSTALLED_DIR}/bin/WebView2Loader.dll")
+foreach(dependency IN ITEMS
+        "${VCPKG_INCLUDE_DIR}/MemoryModule.h"
+        "${VCPKG_INCLUDE_DIR}/WebView2.h"
+        "${VCPKG_MEMORYMODULE_LIB}"
+        "${VCPKG_WEBVIEW2_LOADER}")
+    if(NOT EXISTS "${dependency}")
+        message(FATAL_ERROR "Missing ${dependency}. Install memorymodule:x64-windows and webview2:x64-windows with the configured vcpkg.")
+    endif()
+endforeach()
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 # 包含 WebView2 头文件和嵌入数据目录
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
-include_directories(${VCPKG_INCLUDE_DIR})
+include_directories("${VCPKG_INCLUDE_DIR}")
 include_directories(${EMBEDDED_DIR})
 include_directories(${INCLUDE_DIR}/activities)
 include_directories(${INCLUDE_DIR}/core)
@@ -125,7 +141,7 @@ target_link_libraries(WebView2Demo PRIVATE
     winhttp.lib
     wininet.lib
     winmm.lib
-    "${VCPKG_LIB_DIR}/MemoryModule.lib"
+    "${VCPKG_MEMORYMODULE_LIB}"
 )
 
 # 添加资源文件并声明 app.ico 依赖
@@ -139,22 +155,22 @@ set_property(SOURCE ${RESOURCES_DIR}/app.rc PROPERTY COMPILE_FLAGS "/I\"${RESOUR
 
 # 添加自定义命令：把 WebView2Loader.dll 转换为头文件
 add_custom_command(
-    OUTPUT ${EMBEDDED_DIR}/webview2loader_data.h
-    COMMAND python3 ${SCRIPTS_DIR}/embed_dll.py
-    "${VCPKG_ROOT}/installed/x64-windows/bin/WebView2Loader.dll"
-    ${EMBEDDED_DIR}/webview2loader_data.h
-    DEPENDS "${VCPKG_ROOT}/installed/x64-windows/bin/WebView2Loader.dll"
+    OUTPUT "${EMBEDDED_DIR}/webview2loader_data.h"
+    COMMAND "${Python3_EXECUTABLE}" "${SCRIPTS_DIR}/embed_dll.py"
+        "${VCPKG_WEBVIEW2_LOADER}" "${EMBEDDED_DIR}/webview2loader_data.h"
+    DEPENDS "${SCRIPTS_DIR}/embed_dll.py" "${VCPKG_WEBVIEW2_LOADER}"
     COMMENT "Embedding WebView2Loader.dll into header file..."
+    VERBATIM
 )
 
 # 添加自定义命令：把 ui.html 转换为头文件
 add_custom_command(
-    OUTPUT ${EMBEDDED_DIR}/ui_html.h
-    COMMAND python3 ${SCRIPTS_DIR}/embed_html.py
-    ${RESOURCES_DIR}/ui.html
-    ${EMBEDDED_DIR}/ui_html.h
-    DEPENDS ${RESOURCES_DIR}/ui.html
+    OUTPUT "${EMBEDDED_DIR}/ui_html.h"
+    COMMAND "${Python3_EXECUTABLE}" "${SCRIPTS_DIR}/embed_html.py"
+        "${RESOURCES_DIR}/ui.html" "${EMBEDDED_DIR}/ui_html.h"
+    DEPENDS "${SCRIPTS_DIR}/embed_html.py" "${RESOURCES_DIR}/ui.html"
     COMMENT "Embedding UI.html into header file..."
+    VERBATIM
 )
 
 # 将生成的头文件加入源文件列表

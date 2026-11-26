@@ -796,20 +796,35 @@ static bool ReadBattleEntityAfterState(BoundedReader& reader, int32_t rawState, 
     return true;
 }
 
+static constexpr size_t kMaxReferenceArchiveBytes = 100u * 1024u * 1024u;
+
 static bool HttpGet(const wchar_t* url, std::vector<uint8_t>& out) {
-    HINTERNET hInternet = InternetOpenW(L"KBWebUILoader", INTERNET_OPEN_TYPE_PRECONFIG, NULL, NULL, 0);
+    HINTERNET hInternet = InternetOpenW(L"KBWebUILoader", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
     if (!hInternet) return false;
-    HINTERNET hFile = InternetOpenUrlW(hInternet, url, NULL, 0, INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE, 0);
+    HINTERNET hFile = InternetOpenUrlW(hInternet, url, nullptr, 0,
+        INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_NO_AUTO_REDIRECT, 0);
     if (!hFile) { InternetCloseHandle(hInternet); return false; }
-    out.clear();
+    struct CloseInternet {
+        HINTERNET urlHandle;
+        HINTERNET session;
+        ~CloseInternet() { InternetCloseHandle(urlHandle); InternetCloseHandle(session); }
+    } closeInternet{hFile, hInternet};
+    DWORD status = 0;
+    DWORD statusSize = sizeof(status);
+    if (!HttpQueryInfoW(hFile, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER,
+                       &status, &statusSize, nullptr) || status != 200) return false;
+    std::vector<uint8_t> completeBody;
     BYTE buffer[4096];
-    DWORD read = 0;
-    while (InternetReadFile(hFile, buffer, sizeof(buffer), &read) && read > 0) {
-        out.insert(out.end(), buffer, buffer + read);
+    for (;;) {
+        DWORD read = 0;
+        if (!InternetReadFile(hFile, buffer, sizeof(buffer), &read)) return false;
+        if (read == 0) break;
+        if (read > kMaxReferenceArchiveBytes - completeBody.size()) return false;
+        completeBody.insert(completeBody.end(), buffer, buffer + read);
     }
-    InternetCloseHandle(hFile);
-    InternetCloseHandle(hInternet);
-    return !out.empty();
+    if (completeBody.empty()) return false;
+    out.swap(completeBody);
+    return true;
 }
 
 static bool ExtractZipEntry(const std::vector<uint8_t>& zip, const std::string& filename, std::vector<uint8_t>& out) {
@@ -1184,7 +1199,7 @@ bool PacketParser::ParsePackets(const uint8_t* data, size_t size,
     if (canRewriteInput) {
         *canRewriteInput = false;
     }
-    if (!data || size == 0) {
+    if (!data || size == 0 || size > kMaxReceiveBufferBytes) {
         return false;
     }
 
@@ -1225,8 +1240,9 @@ bool PacketParser::ParsePackets(const uint8_t* data, size_t size,
                 const uint16_t magic = static_cast<uint16_t>(g_recvBuffer[readOffset]) |
                                        (static_cast<uint16_t>(g_recvBuffer[readOffset + 1]) << 8);
                 if (magic != PacketProtocol::MAGIC_NORMAL && magic != PacketProtocol::MAGIC_COMPRESSED) {
+                    // 丢弃本批，旧游标不可再用于已经清空的缓冲区。
                     g_recvBuffer.clear();
-                    break;
+                    return false;
                 }
 
                 const uint16_t bodyLength = static_cast<uint16_t>(g_recvBuffer[readOffset + 2]) |
@@ -1316,7 +1332,7 @@ void PacketParser::SendBossListToUI() {
     for (size_t i = 0; i < bossSnapshot.size(); i++) {
         if (i > 0) json += L",";
         json += L"{\"id\":" + std::to_wstring(bossSnapshot[i].id) +
-                L",\"name\":\"" + bossSnapshot[i].name + L"\"}";
+                L",\"name\":\"" + UIBridge::EscapeJsonString(bossSnapshot[i].name) + L"\"}";
     }
     json += L"]";
     
@@ -1328,17 +1344,16 @@ static bool g_httpDataLoaded = false;
 
 static void LoadHttpData() {
     if (g_httpDataLoaded) return;
-    g_httpDataLoaded = true;
 
-    // 从HTTP下载数据
+    // 加载失败保留现有表；仅完整归档才进入解析。
     std::vector<uint8_t> zipbuf;
-    if (!HttpGet(L"http://enter.wanwan4399.com/bin-debug/data/data", zipbuf)) {
-        ParseMonsterNatureXml("");
+    if (!HttpGet(L"https://enter.wanwan4399.com/bin-debug/data/data", zipbuf)) {
+        OutputDebugStringW(L"Reference tables unavailable; keeping current data.\n");
         return;
     }
 
     if (zipbuf.size() < 4 || zipbuf[0] != 'P' || zipbuf[1] != 'K') {
-        ParseMonsterNatureXml("");
+        OutputDebugStringW(L"Invalid reference archive; keeping current data.\n");
         return;
     }
 
@@ -1392,6 +1407,7 @@ static void LoadHttpData() {
         ParseMapXml(NormalizeXmlUtf8(entry));
     }
     
+    g_httpDataLoaded = true;
     // BOSS列表会在WebView2页面加载完成后由demo.cpp调用SendBossListToUI发送
 }
 
@@ -1641,17 +1657,17 @@ void PacketParser::ProcessLingyuPacket(const GamePacket& packet) {
     for (size_t i = 0; i < allItems.size(); i++) {
         const auto& item = allItems[i];
         jsData += L"{\"symmId\":" + std::to_wstring(item.symmId) +
-                  L",\"symmName\":\"" + item.symmName + L"\"" +
+                  L",\"symmName\":\"" + UIBridge::EscapeJsonString(item.symmName) + L"\"" +
                   L",\"symmIndex\":" + std::to_wstring(item.symmIndex) +
                   L",\"symmFlag\":" + std::to_wstring(item.symmFlag) +
-                  L",\"petName\":\"" + item.petName + L"\"" +
+                  L",\"petName\":\"" + UIBridge::EscapeJsonString(item.petName) + L"\"" +
                   L",\"symmType\":" + std::to_wstring(item.symmType) +
                   L",\"nativeList\":[";
         for (size_t j = 0; j < item.nativeList.size(); j++) {
             const auto& attr = item.nativeList[j];
             jsData += L"{\"nativeEnum\":" + std::to_wstring(attr.nativeEnum) +
                       L",\"nativeValue\":" + std::to_wstring(attr.nativeValue) +
-                      L",\"nativeName\":\"" + attr.nativeName + L"\"}";
+                      L",\"nativeName\":\"" + UIBridge::EscapeJsonString(attr.nativeName) + L"\"}";
             if (j < item.nativeList.size() - 1) jsData += L",";
         }
         jsData += L"]}";
@@ -2881,6 +2897,11 @@ void PacketParser::ProcessMonsterPacket(const GamePacket& packet) {
         monsters.push_back(monster);
     }
 
+    if (mcount < 0 || monsters.size() != static_cast<size_t>(mcount) || !reader.ok()) {
+        UIBridge::Instance().UpdateHelperText(L"妖怪背包刷新失败，保留上次数据");
+        return;
+    }
+
     // 保存妖怪数据到全局变量（用于副本跳层等功能）
     {
         // 三步一起换，读端拿到的要么是旧表要么是新表，不会是半张。
@@ -2895,18 +2916,18 @@ void PacketParser::ProcessMonsterPacket(const GamePacket& packet) {
 
     // 构建JSON并发送到UI
     std::wstring jsData = L"{\"sn\":" + std::to_wstring(sn) + L",\"count\":" + std::to_wstring(mcount) + L",\"monsters\":[";
-    
+
     for (size_t i = 0; i < monsters.size(); i++) {
         const auto& m = monsters[i];
         jsData += L"{\"id\":" + std::to_wstring(m.id) +
                   L",\"iid\":" + std::to_wstring(m.iid) +
-                  L",\"name\":\"" + m.name + L"\"" +
+                  L",\"name\":\"" + UIBridge::EscapeJsonString(m.name) + L"\"" +
                   L",\"isfirst\":" + std::to_wstring(m.isfirst) +
                   L",\"level\":" + std::to_wstring(m.level) +
                   L",\"exp\":" + std::to_wstring(m.exp) +
                   L",\"needExp\":" + std::to_wstring(m.needExp) +
                   L",\"type\":" + std::to_wstring(m.type) +
-                  L",\"typeName\":\"" + m.typeName + L"\"" +
+                  L",\"typeName\":\"" + UIBridge::EscapeJsonString(m.typeName) + L"\"" +
                   L",\"attack\":" + std::to_wstring(m.attack) +
                   L",\"defence\":" + std::to_wstring(m.defence) +
                   L",\"magic\":" + std::to_wstring(m.magic) +
@@ -2916,20 +2937,20 @@ void PacketParser::ProcessMonsterPacket(const GamePacket& packet) {
                   L",\"mold\":" + std::to_wstring(m.mold) +
                   L",\"sex\":" + std::to_wstring(m.sex) +
                   L",\"geniusType\":" + std::to_wstring(m.geniusType) +
-                  L",\"geniusName\":\"" + m.geniusName + L"\"" +
+                  L",\"geniusName\":\"" + UIBridge::EscapeJsonString(m.geniusName) + L"\"" +
                   L",\"aptitude\":" + std::to_wstring(m.aptitude) +
-                  L",\"aptitudeName\":\"" + m.aptitudeName + L"\"" +
+                  L",\"aptitudeName\":\"" + UIBridge::EscapeJsonString(m.aptitudeName) + L"\"" +
                   L",\"geniusList\":[";
         
         for (size_t g = 0; g < m.geniusList.size(); g++) {
-            jsData += L"{\"name\":\"" + m.geniusList[g].name + L"\",\"value\":" + std::to_wstring(m.geniusList[g].value) + L",\"level\":" + std::to_wstring(m.geniusList[g].level) + L"}";
+            jsData += L"{\"name\":\"" + UIBridge::EscapeJsonString(m.geniusList[g].name) + L"\",\"value\":" + std::to_wstring(m.geniusList[g].value) + L",\"level\":" + std::to_wstring(m.geniusList[g].level) + L"}";
             if (g < m.geniusList.size() - 1) jsData += L",";
         }
         
         jsData += L"],\"skills\":[";
         for (size_t s = 0; s < m.skills.size(); s++) {
             jsData += L"{\"id\":" + std::to_wstring(m.skills[s].id) +
-                      L",\"name\":\"" + m.skills[s].name + L"\"" +
+                      L",\"name\":\"" + UIBridge::EscapeJsonString(m.skills[s].name) + L"\"" +
                       L",\"pp\":" + std::to_wstring(m.skills[s].pp) +
                       L",\"maxPp\":" + std::to_wstring(m.skills[s].maxPp) + L"}";
             if (s < m.skills.size() - 1) jsData += L",";

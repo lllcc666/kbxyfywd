@@ -2,6 +2,8 @@
 
 #include <atomic>
 #include <cstdint>
+#include <limits>
+#include <mutex>
 #include <vector>
 
 #include "byte_reader.h"
@@ -10,11 +12,11 @@
 
 // ============ 试炼活动功能实现（重构版） ============
 
-// 试炼活动全局变量
-static int g_trialCheckCode = 0;           // 校验码
-// 完成标志跨线程读写（试炼线程置位、启动方轮询），必须是 atomic：
-// 裸 bool 的写在另一个核上看不到，等待就会白等到超时。
-static std::atomic<bool> g_trialComplete{false};
+enum class TrialProgress { Idle, Starting, Settling, Complete, Failed };
+static std::mutex g_trialMutex;
+static TrialProgress g_trialProgress = TrialProgress::Idle;
+static int g_trialExpectedOp = 0;
+static unsigned long long g_trialGeneration = 0;
 
 // 试炼类型枚举
 enum class TrialType {
@@ -40,8 +42,7 @@ static const TrialConfig TRIAL_CONFIGS[] = {
     {TrialType::Storm,    14, 15, 450, 72, L"风暴试炼"}
 };
 
-// 试炼线程函数声明
-DWORD WINAPI TrialThreadProc(LPVOID lpParam);
+static void RunTrialSettlement(TrialType type, int checkCode, unsigned long long generation);
 
 // 通用试炼封包发送函数
 // Opcode: 旧活动总线, Params: 142
@@ -78,17 +79,25 @@ inline const TrialConfig& GetTrialConfig(TrialType type) {
 // 开始试炼游戏（通用）
 static BOOL SendStartTrialPacket(TrialType type) {
     const TrialConfig& config = GetTrialConfig(type);
-    g_trialComplete = false;
-
-    // 发送封包并等待响应
-    if (!SendTrialPacket({config.startOp}, Opcode::TRIAL_BACK, 5000, 142, true)) {
-        return FALSE;
+    {
+        std::lock_guard<std::mutex> lock(g_trialMutex);
+        if (g_trialProgress != TrialProgress::Idle || ManagedThread::StopRequested()) return FALSE;
+        ++g_trialGeneration;
+        g_trialExpectedOp = config.startOp;
+        g_trialProgress = TrialProgress::Starting;
     }
-    
-    // 等待试炼线程完成（最多5秒）
-    WaitForCondition([]() { return g_trialComplete.load(); }, 5000, 100);
 
-    return g_trialComplete.load();
+    const bool sent = SendTrialPacket({config.startOp}, Opcode::TRIAL_BACK, 5000, 142, true);
+    if (sent) {
+        WaitForCondition([] {
+            std::lock_guard<std::mutex> lock(g_trialMutex);
+            return g_trialProgress == TrialProgress::Complete || g_trialProgress == TrialProgress::Failed;
+        }, 5000, 100);
+    }
+    std::lock_guard<std::mutex> lock(g_trialMutex);
+    const bool completed = sent && g_trialProgress == TrialProgress::Complete && !ManagedThread::StopRequested();
+    g_trialProgress = TrialProgress::Idle;
+    return completed ? TRUE : FALSE;
 }
 
 // 结束试炼游戏（通用）
@@ -108,99 +117,54 @@ BOOL SendFireTrialPacket() { return SendStartTrialPacket(TrialType::Fire); }
 // 风暴试炼
 BOOL SendStormTrialPacket() { return SendStartTrialPacket(TrialType::Storm); }
 
-// 试炼线程参数结构
-struct TrialThreadParam {
-    int checkCode;
-    TrialType type;
-};
-
-// 处理试炼活动响应（在HookedRecv中调用）
-// Opcode: TRIAL_BACK (旧活动总线回包), Params: 142
-// Body格式: [protocolId, ...]
 void ProcessTrialResponse(const GamePacket& packet) {
-    if (packet.body.size() < 4) return;
-    
     size_t offset = 0;
     ByteReader reader(packet.body, offset);
-    
-    // 读取 protocolId
-    int32_t protocolId = reader.I32();
-    
-    // 读取 result
-    int32_t result = 0;
-    if (offset + 4 <= packet.body.size()) {
-        result = reader.I32();
-    }
-    
-    // 根据protocolId处理不同响应
-    switch (protocolId) {
-        case 4:   // 火焰试炼开始
-        case 24:  // 火风试炼开始
-        case 14:  // 风暴试炼开始
-            if (result == 0 && offset + 4 <= packet.body.size()) {
-                // 根据protocolId确定试炼类型
-                TrialType type = (protocolId == 4) ? TrialType::Fire :
-                                (protocolId == 24) ? TrialType::FireWind : TrialType::Storm;
-                const TrialConfig& config = GetTrialConfig(type);
-                
-                // 获取校验码并计算真正的校验码
-                int32_t checkCode = reader.I32();
-                g_trialCheckCode = checkCode * config.checkCodeFactor + (g_userId % 100000);
-                
-                // 启动通用试炼线程
-                TrialThreadParam* param = new TrialThreadParam{g_trialCheckCode, type};
-                // 走受管线程：退出时统一 RequestStopAll/JoinAll；启动失败要自己回收参数。
-                if (!ManagedThread::Start(L"trial", [param]() { TrialThreadProc(param); })) {
-                    delete param;
-                }
-            }
-            break;
-            
-        case 5:   // 火焰试炼结束
-        case 25:  // 火风试炼结束
-            // 印记数量不需要自己算：奖励结算由服务器完成，这里只推进完成标志。
-            if (result == 0 && offset + 4 <= packet.body.size()) {
-                (void)reader.I32();  // flame：印记数，仅作占位
-            }
-            break;
-            
-        case 15:  // 风暴试炼结束
-            if (result == 0 && offset + 4 <= packet.body.size()) {
-                (void)reader.I32();  // value：占位字段
-            }
-            break;
-            
-        case 1:   // 火焰试炼基础信息
-        case 21:  // 火风试炼基础信息
-        case 11:  // 风暴试炼基础信息
-            if (offset + 12 <= packet.body.size()) {
-                (void)reader.I32();  // GameCount（未使用）
-                (void)reader.I32();  // CoolTime（未使用）
-                (void)reader.I32();  // AwardNum（未使用）
-            }
-            break;
+    const int operation = reader.I32();
+    const int result = reader.I32();
+    if (!reader.ok()) return;
+
+    for (const auto& config : TRIAL_CONFIGS) {
+        if (operation != config.startOp && operation != config.endOp) continue;
+        // 成功分支需要第三个字段。截断包不能推进到完成状态。
+        const int value = result == 0 ? reader.I32() : 0;
+        if (!reader.ok()) return;
+        std::lock_guard<std::mutex> lock(g_trialMutex);
+        if (g_trialExpectedOp != operation) return;
+        if (operation == config.endOp && g_trialProgress == TrialProgress::Settling) {
+            g_trialProgress = result == 0 ? TrialProgress::Complete : TrialProgress::Failed;
+            return;
+        }
+        if (operation != config.startOp || g_trialProgress != TrialProgress::Starting) return;
+        const auto computed = static_cast<int64_t>(value) * config.checkCodeFactor +
+                              static_cast<int64_t>(g_userId % 100000);
+        if (result != 0 || computed < (std::numeric_limits<int>::min)() ||
+            computed > (std::numeric_limits<int>::max)()) {
+            g_trialProgress = TrialProgress::Failed;
+            return;
+        }
+        g_trialProgress = TrialProgress::Settling;
+        g_trialExpectedOp = config.endOp;
+        const auto generation = g_trialGeneration;
+        if (!ManagedThread::Start(L"trial", [type = config.type, checkCode = static_cast<int>(computed), generation] {
+                RunTrialSettlement(type, checkCode, generation);
+            })) g_trialProgress = TrialProgress::Failed;
+        return;
     }
 }
 
-// ============ 通用试炼线程实现 ============
-
-DWORD WINAPI TrialThreadProc(LPVOID lpParam) {
-    TrialThreadParam* param = static_cast<TrialThreadParam*>(lpParam);
-    int checkCode = param->checkCode;
-    const TrialConfig& config = GetTrialConfig(param->type);
-    
-    // 延时300ms（模拟游戏时间）
-    ManagedThread::SleepCancellable(300);
-    
-    // 发送结束游戏封包: [endOp, -1, award, checkCode]
-    SendEndTrialPacket(param->type, -1, config.award, checkCode);
-    
-    // 标记试炼完成
-    g_trialComplete = true;
-    
-    // 释放参数内存
-    delete param;
-    
-    return 0;
+static void RunTrialSettlement(TrialType type, int checkCode, unsigned long long generation) {
+    if (!ManagedThread::SleepCancellable(300)) return;
+    const auto stillPending = [generation] {
+        return g_trialGeneration == generation && g_trialProgress == TrialProgress::Settling;
+    };
+    {
+        std::lock_guard<std::mutex> lock(g_trialMutex);
+        if (!stillPending()) return;
+    }
+    if (!SendEndTrialPacket(type, -1, GetTrialConfig(type).award, checkCode)) {
+        std::lock_guard<std::mutex> lock(g_trialMutex);
+        if (stillPending()) g_trialProgress = TrialProgress::Failed;
+    }
 }
 

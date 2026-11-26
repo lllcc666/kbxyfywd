@@ -1,7 +1,9 @@
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
-#include <cstdio>
+#include <ctime>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -13,12 +15,10 @@
 
 enum DanceFailReason {
     DANCE_FAIL_NONE = 0,
-    DANCE_FAIL_ENTER_MAP,      ///< 进入地图失败
-    DANCE_FAIL_START_SEND,     ///< 开始封包发送失败
-    DANCE_FAIL_START_TIMEOUT,  ///< 未在超时内进入游戏（服务端未响应/未开局）
-    DANCE_FAIL_POSITION_TAKEN, ///< 位置被其它小卡布占用或网络不稳（gameState 5/3）
-    DANCE_FAIL_THREAD_CREATE,  ///< 跳舞线程创建失败
-    DANCE_FAIL_ROUND_TIMEOUT,  ///< 跳舞线程未在限定时间内完成
+    DANCE_FAIL_ENTER_MAP,
+    DANCE_FAIL_START_SEND,
+    DANCE_FAIL_START_TIMEOUT,
+    DANCE_FAIL_POSITION_TAKEN,
 };
 
 const wchar_t* DanceFailReasonText(int reason) {
@@ -27,26 +27,35 @@ const wchar_t* DanceFailReasonText(int reason) {
         case DANCE_FAIL_START_SEND: return L"开始封包发送失败";
         case DANCE_FAIL_START_TIMEOUT: return L"开局超时";
         case DANCE_FAIL_POSITION_TAKEN: return L"位置被占用/网络不稳";
-        case DANCE_FAIL_THREAD_CREATE: return L"线程创建失败";
-        case DANCE_FAIL_ROUND_TIMEOUT: return L"本轮超时";
+
         default: return L"未知";
     }
 }
 
 struct DanceGameState {
-    int processId = 0;           ///< 当前跳舞进程ID
-    int serverTime = 0;          ///< 服务器时间
-    int serverDifficulty = 5;    ///< 服务器难度
-    int serverScore = 0;         ///< 服务器分数
-    int gameState = 0;           ///< 游戏状态：0=未开始，2=游戏中
-    int counter = 0;             ///< 跳舞计数
-    int todayRewardExpCnt = 0;   ///< 今日已领奖励次数（AS3 的 todayRewardExpCnt，判每日上限用）
-    bool enteredMap = false;     ///< 是否已进入地图
-    bool abnormalRound = false;  ///< 本轮被服务端判为异常（gameState 5/3）
-    int lastFailReason = DANCE_FAIL_NONE;  ///< 上一次失败原因（DanceFailReason）
+    int serverDifficulty = 5;
+    int serverScore = 0;
+    int gameState = 0;
+    bool enteredMap = false;
+    bool abnormalRound = false;
+    int lastFailReason = DANCE_FAIL_NONE;
 };
 
 static DanceGameState g_danceState;
+static std::mutex g_danceMutex;
+static std::atomic<bool> g_danceRunning{false};
+
+static DanceGameState SnapshotDanceState() {
+    std::lock_guard<std::mutex> lock(g_danceMutex);
+    return g_danceState;
+}
+
+static void SetDanceFailure(int reason) {
+    std::lock_guard<std::mutex> lock(g_danceMutex);
+    if (g_danceState.lastFailReason == DANCE_FAIL_NONE) {
+        g_danceState.lastFailReason = reason;
+    }
+}
 
 // ============ 跳舞大赛功能实现 ============
 
@@ -111,9 +120,13 @@ BOOL SendDanceEnterPacket() {
 
 // 跳舞大赛 - 开始游戏
 BOOL SendDanceStartPacket() {
-    g_danceState.gameState = 0;
-    g_danceState.counter = 5;
-    return SendDanceActivityPacketEx(3, {g_danceState.serverDifficulty});
+    int difficulty;
+    {
+        std::lock_guard<std::mutex> lock(g_danceMutex);
+        g_danceState.gameState = 0;
+        difficulty = g_danceState.serverDifficulty;
+    }
+    return SendDanceActivityPacketEx(3, {difficulty});
 }
 
 // 跳舞大赛 - 游戏过程封包（参考易语言代码）
@@ -158,88 +171,65 @@ BOOL SendDanceSubmitScorePacket(int serverScore) {
 
 // 处理跳舞大赛活动响应
 void ProcessDanceActivityResponse(const GamePacket& packet) {
-    if (packet.body.size() < 4) {
-        return;
-    }
-    
-    uint32_t state = packet.params;
-    size_t length = packet.body.size();
     size_t offset = 0;
     ByteReader reader(packet.body, offset);
-    
-    int32_t gameState = reader.I32();
+    const int32_t gameState = reader.I32();
+    if (!reader.ok()) return;
 
-    // AS3 onDanceActivityHandler 按 gameState 分派：0/2 才是「带 data.state 的正常回包」，
-    // 6 单独走 selectIndex/googType/... 那套（抽奖），5/3 是瞬时失败。
     if (gameState == 0 || gameState == 2 || gameState == 6) {
-        switch (state) {
-            case 3:  // 开始游戏响应
-                // body: gameState, serverDifficulty, serverTime, processid, clothNum
-                if (offset + 16 <= length) {
-                    g_danceState.serverDifficulty = reader.I32();
-                    g_danceState.serverTime = reader.I32();
-                    g_danceState.processId = reader.I32();
-                    (void)reader.I32();  // clothNum：服装加成，C++ 侧没有消费者
-
-                    g_danceState.gameState = 2;
-                }
+        switch (packet.params) {
+            case 3: {  // 开始游戏响应
+                const int32_t difficulty = reader.I32();
+                (void)reader.I32();  // serverTime
+                (void)reader.I32();  // processId
+                (void)reader.I32();  // clothNum
+                if (!reader.ok()) return;
+                std::lock_guard<std::mutex> lock(g_danceMutex);
+                g_danceState.serverDifficulty = difficulty;
+                g_danceState.gameState = 2;
                 break;
-                
-            case 4:  // 游戏过程响应
-                // body: gameState, serverTime, processid, serverCombo, serverScore —— 再读 20 字节
-                if (offset + 20 <= length) {
-                    offset += 4;  // serverTime
-                    int32_t respProcessId = reader.I32();
-                    offset += 8;  // processId, serverCombo
-                    g_danceState.serverScore = reader.I32();
-                    
-                    if (respProcessId >= g_danceState.processId) {
-                        g_danceState.processId = respProcessId;
-                    }
-                }
+            }
+            case 4: {  // 保留现有过程响应的长度和分数读取位置
+                if (packet.body.size() - offset < 20) return;
+                for (int i = 0; i < 4; ++i) (void)reader.I32();
+                const int32_t score = reader.I32();
+                if (!reader.ok()) return;
+                std::lock_guard<std::mutex> lock(g_danceMutex);
+                g_danceState.serverScore = score;
                 break;
-                
-            case 5:  // 结束游戏响应
-                // AS3 ActivityModel.onDanceActivityHandler:case 5 的 body 布局（8 个 int，32 字节）：
-                //   serverTime, processid, serverCombo, serverScore,
-                //   serverExp, todayRewardExpCnt, todayRewardExp, drawRewardCnt
-                // 注意 todayRewardExpCnt 是「今日已领奖励次数」（对应 DanceGameEndUI 里的
-                // dayMaxCnt > 3 判上限），todayRewardExp 是「今天领到的经验值」，两者不是一回事。
-                // 曾经这里写的是 offset += 8 后读 todayRewardCnt —— 既越过了 serverExp 与
-                // todayRewardExpCnt 两个字段的边界，又把 todayRewardExpCnt 当成了「次数」，
-                // 导致 remainCnt 与 UI 上的次数长期错位。
-                if (offset + 32 <= length) {
-                    offset += 12;  // serverTime(4), processid(4), serverCombo(4)
-                    g_danceState.serverScore = reader.I32();
-                    offset += 4;   // serverExp
-                    g_danceState.todayRewardExpCnt = reader.I32();
-                    offset += 8;   // todayRewardExp(4), drawRewardCnt(4)：C++ 侧没有消费者
-
-                    wchar_t script[128];
-                    swprintf(script, 128,
-                        L"if(window.updateDanceCount) window.updateDanceCount(%d);",
-                        g_danceState.todayRewardExpCnt);
-                    UIBridge::Instance().ExecuteJS(script);
+            }
+            case 5: {  // 结束游戏响应：先完整读取，再一次性提交分数和状态。
+                (void)reader.I32();  // serverTime
+                (void)reader.I32();  // processId
+                (void)reader.I32();  // serverCombo
+                const int32_t score = reader.I32();
+                (void)reader.I32();  // serverExp
+                const int32_t rewardCount = reader.I32();  // todayRewardExpCnt，不是经验值
+                (void)reader.I32();  // todayRewardExp
+                (void)reader.I32();  // drawRewardCnt
+                if (!reader.ok()) return;
+                {
+                    std::lock_guard<std::mutex> lock(g_danceMutex);
+                    g_danceState.serverScore = score;
+                    g_danceState.gameState = 0;
                 }
-                g_danceState.gameState = 0;
+                UIBridge::Instance().ExecuteJS(
+                    L"if(window.updateDanceCount) window.updateDanceCount(" +
+                    std::to_wstring(rewardCount) + L");");
                 break;
+            }
         }
+        return;
     }
-    else if (gameState == 5 || gameState == 3) {
-        // AS3：5=“位置已被其它小卡布占用”，3=“网络不太稳定,请重新进入游戏吧”。
-        // 二者都是本轮可重试的瞬时失败，不应当作整体失败中断后续次数。
-        g_danceState.abnormalRound = true;
+
+    std::lock_guard<std::mutex> lock(g_danceMutex);
+    g_danceState.abnormalRound = true;
+    if (gameState == 5 || gameState == 3) {
         g_danceState.lastFailReason = DANCE_FAIL_POSITION_TAKEN;
-        g_danceState.gameState = 0;
+    } else if (g_danceState.lastFailReason == DANCE_FAIL_NONE) {
+        g_danceState.lastFailReason = DANCE_FAIL_START_TIMEOUT;
     }
-    else {
-        // 其它异常 gameState（AS3 走 Alert("异常"+gameState)）同样按本轮失败处理。
-        g_danceState.abnormalRound = true;
-        if (g_danceState.lastFailReason == DANCE_FAIL_NONE) {
-            g_danceState.lastFailReason = DANCE_FAIL_START_TIMEOUT;
-        }
-        g_danceState.gameState = 0;
-    }
+    g_danceState.gameState = 0;
 }
 
 // 处理跳舞大赛阶段响应 (opcode 1318440)
@@ -256,85 +246,55 @@ void ProcessDanceStageResponse(const GamePacket& packet) {
     // params == 2: 确认
 }
 
-// 跳舞大赛线程函数声明
-DWORD WINAPI DanceContestThreadProc(LPVOID lpParam);
+static BOOL RunDanceRound();
 
-// 跳舞大赛单次执行（内部函数）
 static BOOL SendDanceContestOnce() {
-    // 初始化跳舞计数和状态
-    g_danceState.counter = 5;
-    g_danceState.gameState = 0;
-    g_danceState.enteredMap = false;
-    g_danceState.abnormalRound = false;
-    g_danceState.lastFailReason = DANCE_FAIL_NONE;
-
-    // 1. 循环发送进入地图封包（最多10次）
-    int enterCount = 0;
-    while (!g_danceState.enteredMap && enterCount < 10 && !ManagedThread::StopRequested()) {
-        if (SendEnterScenePacket(1028)) {
-            // 成功发送并等待响应
-            if (g_danceState.enteredMap) {
-                break;  // 已进入地图
-            }
-            ManagedThread::SleepCancellable(800);
-        }
-        // 失败或未进入地图，继续重试
-        enterCount++;
+    {
+        std::lock_guard<std::mutex> lock(g_danceMutex);
+        g_danceState.gameState = 0;
+        g_danceState.serverScore = 0;
+        g_danceState.enteredMap = false;
+        g_danceState.abnormalRound = false;
+        g_danceState.lastFailReason = DANCE_FAIL_NONE;
     }
 
-    if (!g_danceState.enteredMap) {
-        g_danceState.lastFailReason = DANCE_FAIL_ENTER_MAP;
+    for (int i = 0; i < 10 && !SnapshotDanceState().enteredMap; ++i) {
+        if (ManagedThread::StopRequested()) return FALSE;
+        if (SendEnterScenePacket(1028) && !SnapshotDanceState().enteredMap &&
+            !ManagedThread::SleepCancellable(800)) return FALSE;
+    }
+    if (!SnapshotDanceState().enteredMap) {
+        SetDanceFailure(DANCE_FAIL_ENTER_MAP);
         return FALSE;
     }
 
-    ManagedThread::SleepCancellable(300);
-
-    // 2. 发送进入活动封包
+    if (!ManagedThread::SleepCancellable(300)) return FALSE;
     SendDanceEnterPacket();
-    ManagedThread::SleepCancellable(300);
-
-    // 3. 发送开始游戏封包（不等待响应）
-    g_danceState.gameState = 0;  // 确保状态重置
+    if (!ManagedThread::SleepCancellable(300)) return FALSE;
     if (!SendDanceStartPacket()) {
-        // 发送封包失败
-        g_danceState.lastFailReason = DANCE_FAIL_START_SEND;
+        SetDanceFailure(DANCE_FAIL_START_SEND);
         return FALSE;
     }
 
-    // 4. 等待gameState被设置为2（游戏中），最多等待15秒。
-    //    若响应已把本轮判为异常（位置被占/网络不稳），立即结束等待转入重试，
-    //    避免白等满 15 秒。
-    for (int i = 0; i < 150 && g_danceState.gameState != 2 && !g_danceState.abnormalRound &&
-         !ManagedThread::StopRequested(); i++) {
-        ManagedThread::SleepCancellable(100);
+    for (int i = 0; i < 150 && !ManagedThread::StopRequested(); ++i) {
+        const auto snapshot = SnapshotDanceState();
+        if (snapshot.abnormalRound || snapshot.gameState == 2) break;
+        if (!ManagedThread::SleepCancellable(100)) return FALSE;
     }
-
-    // 5. 如果状态变为2（游戏中），启动跳舞线程并等待完成
-    if (g_danceState.gameState == 2) {
-        HANDLE hThread = CreateManagedThread(NULL, 0, DanceContestThreadProc, NULL, 0, NULL, L"dance_contest");
-        if (hThread) {
-            const DWORD waitResult = WaitForSingleObject(hThread, 30000);
-            CloseHandle(hThread);
-            if (waitResult == WAIT_TIMEOUT) {
-                g_danceState.lastFailReason = DANCE_FAIL_ROUND_TIMEOUT;
-                return FALSE;
-            }
-            return TRUE;
-        }
-        g_danceState.lastFailReason = DANCE_FAIL_THREAD_CREATE;
-        return FALSE;
-    }
-
-    // 未进入游戏中：若响应处理器标记了异常（位置被占/网络不稳），沿用其原因，
-    // 否则说明服务端压根没回应，按开局超时处理。
-    if (g_danceState.lastFailReason == DANCE_FAIL_NONE) {
-        g_danceState.lastFailReason = DANCE_FAIL_START_TIMEOUT;
-    }
+    if (ManagedThread::StopRequested()) return FALSE;
+    const auto snapshot = SnapshotDanceState();
+    // 已在受管的日常活动线程上；禁止超时后留下仍共享本轮状态的子线程。
+    if (snapshot.gameState == 2 && !snapshot.abnormalRound) return RunDanceRound();
+    SetDanceFailure(DANCE_FAIL_START_TIMEOUT);
     return FALSE;
 }
 
 // 跳舞大赛主流程（自动执行3次，允许瞬时失败重试）
 BOOL SendDanceContestPacket() {
+    if (g_danceRunning.exchange(true)) return FALSE;
+    struct RunningGuard {
+        ~RunningGuard() { g_danceRunning = false; }
+    } runningGuard;
     const int maxRounds = WpeHook::DANCE_MAX_DAILY_COUNT;
     // 每次理论上最多重试 3 次，避免活动不可用时无限循环。
     const int maxAttempts = maxRounds + 3;
@@ -374,15 +334,8 @@ BOOL SendDanceContestPacket() {
             continue;
         }
 
-        // 本轮失败不中断整批，退出活动后重试。仅「本轮线程超时」例外：此时
-        // 跳舞线程可能仍在运行并继续发包，重入会与之并发，故直接结束整批。
-        if (g_danceState.lastFailReason == DANCE_FAIL_ROUND_TIMEOUT) {
-            UIBridge::Instance().UpdateHelperText(
-                L"跳舞大赛：本轮超时，线程状态未清干净，已停止以避免冲突");
-            break;
-        }
-
-        reportFailure(g_danceState.lastFailReason, attempts);
+        if (ManagedThread::StopRequested()) break;
+        reportFailure(SnapshotDanceState().lastFailReason, attempts);
         SendDanceExitPacketEx();
         ManagedThread::SleepCancellable(1200);
     }
@@ -398,43 +351,27 @@ BOOL SendDanceContestPacket() {
 
     return completedCount > 0;
 }
-// 跳舞大赛线程函数
-DWORD WINAPI DanceContestThreadProc(LPVOID lpParam) {
-    (void)lpParam;
-    // 跳舞计数从5开始，每次+5，直到超过100
-    while (g_danceState.counter <= 100 && !ManagedThread::StopRequested()) {
-        ManagedThread::SleepCancellable(220);
-        
-        int serverTime = static_cast<int>(time(nullptr));
-        SendDanceProcessPacketEx(serverTime, g_danceState.counter);
-        
-        g_danceState.counter += 5;
+static BOOL RunDanceRound() {
+    for (int counter = 5; counter <= 100; counter += 5) {
+        if (!ManagedThread::SleepCancellable(220)) return FALSE;
+        const int serverTime = static_cast<int>(time(nullptr));
+        SendDanceProcessPacketEx(serverTime, counter);
     }
-    
-    ManagedThread::SleepCancellable(220);
-    
-    // 发送结束封包两次
-    SendDanceEndPacketEx();
-    ManagedThread::SleepCancellable(220);
-    SendDanceEndPacketEx();
-    ManagedThread::SleepCancellable(220);
-    
-    // 发送退出封包两次
-    SendDanceExitPacketEx();
-    ManagedThread::SleepCancellable(220);
-    SendDanceExitPacketEx();
-    ManagedThread::SleepCancellable(220);
-    
-    // 发送提交分数封包
-    SendDanceSubmitScorePacket(g_danceState.serverScore);
-    
-    ManagedThread::SleepCancellable(500);
-    
-    UIBridge::Instance().ExecuteJS(L"if(window.onDanceComplete) window.onDanceComplete();");
 
-    // 重置状态，为下一次执行做准备
-    g_danceState.gameState = 0;
-    return 0;
+    if (!ManagedThread::SleepCancellable(220)) return FALSE;
+    SendDanceEndPacketEx();
+    if (!ManagedThread::SleepCancellable(220)) return FALSE;
+    SendDanceEndPacketEx();
+    if (!ManagedThread::SleepCancellable(220)) return FALSE;
+    SendDanceExitPacketEx();
+    if (!ManagedThread::SleepCancellable(220)) return FALSE;
+    SendDanceExitPacketEx();
+    if (!ManagedThread::SleepCancellable(220)) return FALSE;
+    SendDanceSubmitScorePacket(SnapshotDanceState().serverScore);
+    if (!ManagedThread::SleepCancellable(500)) return FALSE;
+
+    UIBridge::Instance().ExecuteJS(L"if(window.onDanceComplete) window.onDanceComplete();");
+    return TRUE;
 }
 
 // 日常活动任务数据结构
@@ -443,5 +380,6 @@ DWORD WINAPI DanceContestThreadProc(LPVOID lpParam) {
 
 // 进图标记：hook 核心的 ENTER_SCENE_BACK 回包里置位。
 void SetDanceMapEntered(bool entered) {
+    std::lock_guard<std::mutex> lock(g_danceMutex);
     g_danceState.enteredMap = entered;
 }

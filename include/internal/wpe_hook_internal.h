@@ -63,20 +63,20 @@ public:
     static void Initialize();
     static void Cleanup();
 
-    static uint64_t BeginWait();
+    struct WaitRegistration { uint64_t responseSerial; uint64_t cancelSerial; uint64_t opcodeCancelSerial; };
+    static bool BeginWait(uint32_t opcode, WaitRegistration& registration);
     static void EndWait();
 
     static bool WaitForResponse(
         uint32_t expectedOpcode,
         DWORD timeoutMs,
-        uint64_t baselineSerial = 0,
-        uint32_t expectedParams = 0,
-        bool matchExpectedParams = false,
-        bool preRegistered = false
+        const WaitRegistration& registration,
+        uint32_t expectedParams,
+        bool matchExpectedParams
     );
 
     static void NotifyResponse(uint32_t opcode, uint32_t params);
-    // CancelWait(nullptr) = 全局取消（停机用）；CancelWait(opcode) = 只取消等该 opcode 的
+    // CancelWait(0) = 全局取消（停机用）；CancelWait(opcode) = 只取消等该 opcode 的
     // 等待者，不动其它活动的等待。原实现只能全局取消，停一条主线流程会把八卦灵盘、
     // 战斗、进图等所有正在等待的流程一起打断。
     static void CancelWait(uint32_t opcode = 0);

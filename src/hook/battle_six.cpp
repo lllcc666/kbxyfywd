@@ -49,24 +49,25 @@ void ResetBattleSixFlowState() {
 }
 
 void ScheduleBattleSixRecoveryViaCombatInfo(DWORD delayMs) {
-    DWORD* pDelay = new DWORD(delayMs);
+    struct RecoveryTimer { DWORD delayMs; unsigned long long token; };
+    auto* timer = new RecoveryTimer{delayMs, g_battleSixFlowToken.load()};
     HANDLE hThread = CreateManagedThread(nullptr, 0, [](LPVOID param) -> DWORD {
-        std::unique_ptr<DWORD> delay(static_cast<DWORD*>(param));
-        ManagedThread::SleepCancellable(*delay);
-        if (!g_battleSixAuto.IsAutoMatching() || g_battleSixAuto.IsInBattle()) {
-            return 0;
-        }
-        if (g_battleSixFlowStage.load() != BATTLESIX_FLOW_IDLE) {
-            return 0;
-        }
+        std::unique_ptr<RecoveryTimer> context(static_cast<RecoveryTimer*>(param));
+        const auto stillCurrent = [&] {
+            return g_battleSixFlowToken.load() == context->token &&
+                   g_battleSixFlowStage.load() == BATTLESIX_FLOW_IDLE &&
+                   g_battleSixAuto.IsAutoMatching() && !g_battleSixAuto.IsInBattle();
+        };
+        if (!stillCurrent() || !ManagedThread::SleepCancellable(context->delayMs) ||
+            !stillCurrent()) return 0;
         UIBridge::Instance().UpdateHelperText(L"万妖盛会：重新查询并继续匹配...");
         SendBattleSixCombatInfoPacket();
         return 0;
-    }, pDelay, 0, nullptr, L"battlesix_recovery");
+    }, timer, 0, nullptr, L"battlesix_recovery");
     if (hThread) {
         CloseHandle(hThread);
     } else {
-        delete pDelay;
+        delete timer;
     }
 }
 
@@ -830,7 +831,7 @@ void ProcessBattleSixMatchResponse(const GamePacket& packet) {
     auto* reqStartData = new ReqStartThreadData{token};
     HANDLE hThread = CreateManagedThread(nullptr, 0, [](LPVOID lpParam) -> DWORD {
         std::unique_ptr<ReqStartThreadData> data(static_cast<ReqStartThreadData*>(lpParam));
-        ManagedThread::SleepCancellable(2000);
+        if (g_battleSixFlowToken.load() != data->token || !ManagedThread::SleepCancellable(2000)) return 0;
         if (g_battleSixAuto.IsAutoMatching() && !g_battleSixAuto.IsInBattle() &&
             g_battleSixFlowStage.load() == BATTLESIX_FLOW_WAITING_BATTLE_START &&
             g_battleSixFlowToken.load() == data->token) {
@@ -1089,16 +1090,19 @@ void ProcessBattleSixBattleEndResponse(const GamePacket& packet) {
         
         if (remaining > 0) {
             // 异步延迟后开始下一轮匹配
-            const unsigned long long battleSession = g_battleSixBattleSession.load();
             struct NextMatchThreadData {
                 unsigned long long battleSession;
+                unsigned long long flowToken;
             };
-            NextMatchThreadData* threadData = new NextMatchThreadData{battleSession};
+            auto* threadData = new NextMatchThreadData{g_battleSixBattleSession.load(), g_battleSixFlowToken.load()};
             HANDLE hThread = CreateManagedThread(nullptr, 0, [](LPVOID lpParam) -> DWORD {
                 std::unique_ptr<NextMatchThreadData> data(static_cast<NextMatchThreadData*>(lpParam));
-                ManagedThread::SleepCancellable(2000);  // 等待2秒
-                if (g_battleSixBattleSession.load() == data->battleSession &&
-                    g_battleSixAuto.IsAutoMatching() && !g_battleSixAuto.IsInBattle()) {
+                const auto stillCurrent = [&] {
+                    return g_battleSixBattleSession.load() == data->battleSession &&
+                           g_battleSixFlowToken.load() == data->flowToken &&
+                           g_battleSixAuto.IsAutoMatching() && !g_battleSixAuto.IsInBattle();
+                };
+                if (stillCurrent() && ManagedThread::SleepCancellable(2000) && stillCurrent()) {
                     SendBattleSixMatchPacket();
                 }
                 return 0;

@@ -1,6 +1,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,10 @@
 
 // 全局状态机实例
 ShuangTaiAutoBattle g_shuangtaiAuto;
+// UI/响应/延迟线程共享主宠列表；入口与回调串行化，旧 run 不能恢复新 run 的状态。
+static std::mutex g_shuangTaiMutex;
+static unsigned long long g_shuangTaiGeneration = 0;
+static bool g_shuangTaiOwnsBattleBlock = false;
 
 // ========== 工具函数 ==========
 
@@ -70,6 +75,7 @@ ShuangTaiAutoBattle::ShuangTaiAutoBattle()
 }
 
 bool ShuangTaiAutoBattle::Start(bool blockBattle) {
+    std::lock_guard<std::mutex> lock(g_shuangTaiMutex);
     if (m_running) {
         UIBridge::Instance().UpdateHelperText(L"双台谷刷级已在运行中");
         return false;
@@ -94,17 +100,13 @@ bool ShuangTaiAutoBattle::Start(bool blockBattle) {
         return false;
     }
     
-    // 设置屏蔽战斗
     m_blockBattle = blockBattle;
-    if (blockBattle) {
-        g_blockBattle = true;
-    }
-    
-    // 设置运行状态
-    m_running = true;
+    g_shuangTaiOwnsBattleBlock = blockBattle && !g_blockBattle.exchange(true);
+    ++g_shuangTaiGeneration;
+    m_stopRequested = false;
     m_totalRounds = 0;
     m_roundActionPending = false;
-
+    m_running = true;
     
     UIBridge::Instance().UpdateHelperText(L"双台谷刷级：开始运行，共 " + 
         std::to_wstring(monsterCount) + L" 只妖怪...");
@@ -116,6 +118,7 @@ bool ShuangTaiAutoBattle::Start(bool blockBattle) {
 }
 
 void ShuangTaiAutoBattle::RequestStop() {
+    std::lock_guard<std::mutex> lock(g_shuangTaiMutex);
     if (!m_running) return;
     
     // 设置请求停止标志，等待当前轮次完成后再停止
@@ -198,14 +201,16 @@ void ShuangTaiAutoBattle::SendInitPacket() {
     SendPacketBytes(packet);
     
     // 延迟后发送跳层封包
-    struct DelayedData { ShuangTaiAutoBattle* self; };
-    DelayedData* data = new DelayedData{this};
+    struct DelayedData { ShuangTaiAutoBattle* self; unsigned long long generation; };
+    DelayedData* data = new DelayedData{this, g_shuangTaiGeneration};
     
     HANDLE hThread = CreateManagedThread(nullptr, 0, [](LPVOID lpParam) -> DWORD {
         auto* d = static_cast<DelayedData*>(lpParam);
         // SleepCancellable 返回 false = 退出流程已经 RequestStopAll，
         // 此时再发一个跳层包只会把「正在关停」变成「刚发完包又收到回包」。
-        if (ManagedThread::SleepCancellable(300) && d->self->IsRunning()) {
+        const bool awake = ManagedThread::SleepCancellable(300);
+        std::lock_guard<std::mutex> callbackLock(g_shuangTaiMutex);
+        if (awake && d->generation == g_shuangTaiGeneration && d->self->IsRunning()) {
             d->self->SendJumpLayerPacket();
         }
         delete d;
@@ -230,12 +235,14 @@ void ShuangTaiAutoBattle::SendJumpLayerPacket() {
     SendPacketBytes(packet);
     
     // 延迟后发送进入战斗封包
-    struct DelayedData { ShuangTaiAutoBattle* self; };
-    DelayedData* data = new DelayedData{this};
+    struct DelayedData { ShuangTaiAutoBattle* self; unsigned long long generation; };
+    DelayedData* data = new DelayedData{this, g_shuangTaiGeneration};
     
     HANDLE hThread = CreateManagedThread(nullptr, 0, [](LPVOID lpParam) -> DWORD {
         auto* d = static_cast<DelayedData*>(lpParam);
-        if (ManagedThread::SleepCancellable(300) && d->self->IsRunning()) {
+        const bool awake = ManagedThread::SleepCancellable(300);
+        std::lock_guard<std::mutex> callbackLock(g_shuangTaiMutex);
+        if (awake && d->generation == g_shuangTaiGeneration && d->self->IsRunning()) {
             d->self->SendEnterBattlePacket();
         }
         delete d;
@@ -364,6 +371,7 @@ void ShuangTaiAutoBattle::StartNewRound() {
 // ========== 响应处理方法 ==========
 
 void ShuangTaiAutoBattle::OnBattleStartResponse(const GamePacket& packet) {
+    std::lock_guard<std::mutex> lock(g_shuangTaiMutex);
     (void)packet;
     if (!m_running) return;
 
@@ -382,6 +390,7 @@ void ShuangTaiAutoBattle::OnBattleStartResponse(const GamePacket& packet) {
 }
 
 void ShuangTaiAutoBattle::OnBattleRoundStartResponse() {
+    std::lock_guard<std::mutex> lock(g_shuangTaiMutex);
     if (!m_running) return;
     if (m_roundActionPending.load()) return;
 
@@ -391,11 +400,14 @@ void ShuangTaiAutoBattle::OnBattleRoundStartResponse() {
         struct DelayedData {
             ShuangTaiAutoBattle* self;
             int action;
+            unsigned long long generation;
         };
-        DelayedData* data = new DelayedData{self, action};
+        DelayedData* data = new DelayedData{self, action, g_shuangTaiGeneration};
         HANDLE hThread = CreateManagedThread(nullptr, 0, [](LPVOID lpParam) -> DWORD {
             auto* d = static_cast<DelayedData*>(lpParam);
-            if (ManagedThread::SleepCancellable(300) && d->self->IsRunning() &&
+            const bool awake = ManagedThread::SleepCancellable(300);
+            std::lock_guard<std::mutex> callbackLock(g_shuangTaiMutex);
+            if (awake && d->generation == g_shuangTaiGeneration && d->self->IsRunning() &&
                 !d->self->m_roundActionPending.load()) {
                 if (d->action == 0) {
                     d->self->SwitchToNextPet();
@@ -429,6 +441,7 @@ void ShuangTaiAutoBattle::OnBattleRoundStartResponse() {
 }
 
 void ShuangTaiAutoBattle::OnBattleRoundResultResponse(const GamePacket& packet) {
+    std::lock_guard<std::mutex> lock(g_shuangTaiMutex);
     if (!m_running) return;
 
     // packet.params 表示 cmdType
@@ -450,6 +463,7 @@ void ShuangTaiAutoBattle::OnBattleRoundResultResponse(const GamePacket& packet) 
 }
 
 void ShuangTaiAutoBattle::OnBattleEndResponse(const GamePacket& packet) {
+    std::lock_guard<std::mutex> lock(g_shuangTaiMutex);
     if (!m_running) return;
     (void)packet;
     m_roundActionPending = false;
@@ -460,16 +474,13 @@ void ShuangTaiAutoBattle::OnBattleEndResponse(const GamePacket& packet) {
     
     // 检查是否请求停止
     if (m_stopRequested) {
-        // 完成当前轮次后停止
-        m_running = false;
+        ++g_shuangTaiGeneration;
         m_stopRequested = false;
-        
-        // 恢复屏蔽战斗状态
-        if (m_blockBattle) {
-            g_blockBattle = false;
-        }
-        
+        if (g_shuangTaiOwnsBattleBlock) g_blockBattle = false;
+        g_shuangTaiOwnsBattleBlock = false;
+        m_blockBattle = false;
         UpdateState(ShuangTaiState::STOPPED);
+        m_running = false;
         UIBridge::Instance().UpdateHelperText(L"双台谷刷级：已完成 " + 
             std::to_wstring(m_totalRounds) + L" 轮，已停止");
         return;
@@ -479,12 +490,14 @@ void ShuangTaiAutoBattle::OnBattleEndResponse(const GamePacket& packet) {
         std::to_wstring(m_totalRounds) + L" 轮完成，准备下一轮...");
     
     // 延迟后开始新一轮
-    struct DelayedData { ShuangTaiAutoBattle* self; };
-    DelayedData* data = new DelayedData{this};
+    struct DelayedData { ShuangTaiAutoBattle* self; unsigned long long generation; };
+    DelayedData* data = new DelayedData{this, g_shuangTaiGeneration};
     
     HANDLE hThread = CreateManagedThread(nullptr, 0, [](LPVOID lpParam) -> DWORD {
         auto* d = static_cast<DelayedData*>(lpParam);
-        if (ManagedThread::SleepCancellable(300) && d->self->IsRunning()) {
+        const bool awake = ManagedThread::SleepCancellable(300);
+        std::lock_guard<std::mutex> callbackLock(g_shuangTaiMutex);
+        if (awake && d->generation == g_shuangTaiGeneration && d->self->IsRunning()) {
             d->self->StartNewRound();
         }
         delete d;

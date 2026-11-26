@@ -58,6 +58,8 @@ void EndLatestActivityProbe(uint32_t activityId);
 
 /// 单个活动的剩余次数；< 0 表示未知/未获取。
 int GetLatestActivityPlayCount(uint32_t activityId);
+/// 高 32 位为发布代际，低 32 位为该次成功解析的次数；0 表示从未发布。
+uint64_t GetLatestActivityCountSnapshot(uint32_t activityId);
 
 /// 按活动描述符的当前顺序返回本周公开入口，供查询/UI 与一键流程共用。
 void GetLatestActivityIds(std::vector<uint32_t>& activityIds);

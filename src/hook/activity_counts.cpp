@@ -19,8 +19,7 @@
 // 各活动 open_ui 响应会把剩余次数解析进各自状态的 playCount。这里逐个下发
 // open_ui 探针并回填前端：
 //   - 有响应且解析出次数：按 playCount 回填（0 表示次数已用完，前端禁用该行）。
-//   - 当前活动无响应或未解析出次数：按 0（不可用）处理。
-//   - 未连接游戏：上报 -1；活动保持可勾选，避免误禁用。
+//   - 未连接、超时或无法解析：上报 -1，不把未知误当作次数用完。
 //
 // 探针使用比常规流程更短的超时：过期活动不会响应，若沿用 3s 超时，当前活动会
 // 让刷新静默挂起过久。刷新过程中回显进度，结束时给出汇总，避免一直停留在
@@ -34,12 +33,6 @@ constexpr DWORD kActivityCountProbeTimeoutMs = 1500;
 
 // 防止重复点击“刷新次数”导致多个查询线程相互抢占响应等待。
 std::atomic<bool> g_activityCountRefreshing{false};
-
-// 返回单个活动剩余次数；< 0 表示未解析出（不含“次数为 0”的合法情况）。
-int GetActivityRemainingCount(uint32_t activityId) {
-    // 最新活动（周活动小游戏）由独立模块维护次数，其余活动不再有一键入口。
-    return IsLatestActivity(activityId) ? GetLatestActivityPlayCount(activityId) : -1;
-}
 
 // 直接构造进入活动的探针封包，协议字节与各活动 SendActNNNOpenUIPacket 一致，
 // 但使用更短超时。各活动响应处理器只读取 operation/playCount，不依赖
@@ -122,6 +115,7 @@ void QueryActivityCountsAsync() {
             const bool needProbeLock = IsLatestActivity(activityId);
             if (needProbeLock && !BeginLatestActivityProbe(activityId)) {
                 ReportActivityCount(activityId, -1);
+                ++unavailableCount;
                 continue;
             }
 
@@ -135,32 +129,35 @@ void QueryActivityCountsAsync() {
                 ~ProbeGuard() { Release(); }
             } probeGuard{activityId, needProbeLock};
 
+            const uint64_t previousCount = GetLatestActivityCountSnapshot(activityId);
             if (!ProbeActivityOpenUI(activityId)) {
-                // 无响应：活动已过期或服务端不再下发，按不可用（0）处理。
-                ReportActivityCount(activityId, 0);
+                if (ManagedThread::StopRequested()) return 0;
+                ReportActivityCount(activityId, -1);
                 ++unavailableCount;
                 probeGuard.Release();
-                ManagedThread::SleepCancellable(120);
+                if (!ManagedThread::SleepCancellable(120)) return 0;
                 continue;
             }
 
-            // 响应等待被唤醒发生在 recv hook，而解析 playCount 的 handler 跑在
-            // 派发 worker 线程上，二者存在先后差；等待 handler 落地后再读取。
-            ManagedThread::SleepCancellable(150);
-            const int remaining = GetActivityRemainingCount(activityId);
-            if (remaining < 0) {
-                // 有响应但未解析出次数，同样视为不可用。
-                ReportActivityCount(activityId, 0);
-                ++unavailableCount;
-            } else {
-                ReportActivityCount(activityId, remaining);
-                ++availableCount;
+            // 响应通知早于实际解析；只接受探针启动后发布的本地快照。
+            constexpr DWORD kParseTimeoutMs = 500;
+            constexpr DWORD kParseWaitSliceMs = 20;
+            const ULONGLONG deadline = GetTickCount64() + kParseTimeoutMs;
+            uint64_t snapshot = GetLatestActivityCountSnapshot(activityId);
+            while (snapshot == previousCount && GetTickCount64() < deadline) {
+                if (!ManagedThread::SleepCancellable(kParseWaitSliceMs)) return 0;
+                snapshot = GetLatestActivityCountSnapshot(activityId);
             }
+            const int remaining = snapshot == previousCount ? -1 : static_cast<int>(snapshot & 0xffffffffu);
+            ReportActivityCount(activityId, remaining);
+            if (remaining < 0) ++unavailableCount;
+            else ++availableCount;
 
             probeGuard.Release();
-            ManagedThread::SleepCancellable(120);
+            if (!ManagedThread::SleepCancellable(120)) return 0;
         }
 
+        if (ManagedThread::StopRequested()) return 0;
         wchar_t summary[160];
         swprintf_s(
             summary,
@@ -179,4 +176,3 @@ void QueryActivityCountsAsync() {
     g_activityCountRefreshing = false;
     UIBridge::Instance().UpdateHelperText(L"刷新活动次数失败：无法创建查询线程");
 }
-

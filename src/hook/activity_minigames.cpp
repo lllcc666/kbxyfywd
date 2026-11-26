@@ -434,45 +434,52 @@ void ProcessHeavenFuruiResponse(const GamePacket& packet) {
             case HeavenFurui::OP_QUERY: {
                 // 字段顺序与 HeavenFuruiBox/ActiveModel.as case 1 逐字对应。
                 // isVailTime != 1 时服务端不跟后续字段，客户端也按"没有宝箱"处理。
-                g_state.isVailTime = reader.I32();
-                g_state.boxIds.clear();
-                if (g_state.isVailTime == 1 && reader.ok()) {
-                    (void)reader.I32();  // clickIconFlag：只用于活动入口红点
+                const int validTime = reader.I32();
+                std::vector<int> boxIds;
+                int openCount = g_state.openCount;
+                if (validTime == 1) {
+                    (void)reader.I32();
                     const int boxNum = reader.I32();
-                    // 服务端只在 1..5 时才跟 boxId 数组，超出一律当没有箱。
                     if (boxNum > 0 && boxNum <= HeavenFurui::MAX_BOX_PER_MAP) {
-                        for (int i = 0; i < boxNum; ++i) {
-                            const int32_t boxId = reader.I32();
-                            if (!reader.ok()) break;
-                            g_state.boxIds.push_back(boxId);
-                        }
-                        g_state.openCount = reader.I32();
-                        (void)reader.I32();  // cartoonFlag：抽奖动画跳过标记，仅界面使用
+                        for (int i = 0; i < boxNum; ++i) boxIds.push_back(reader.I32());
+                        openCount = reader.I32();
+                        (void)reader.I32();
                     }
                 }
+                if (!reader.ok()) return;
+                g_state.isVailTime = validTime;
+                g_state.boxIds = std::move(boxIds);
+                g_state.openCount = openCount;
                 break;
             }
             case HeavenFurui::OP_OPEN_BOX: {
                 // result：0 成功 / 1 铜钱不足 / 3 当天上限 / 4 不在活动时间。
                 // 成功时跟 openCount、8 个候选奖励 id、客户端选中的下标。
-                g_state.lastResult = reader.I32();
-                if (g_state.lastResult == 0 && reader.ok()) {
-                    g_state.openCount = reader.I32();
+                const int result = reader.I32();
+                int openCount = g_state.openCount;
+                if (result == 0) {
+                    openCount = reader.I32();
                     for (int i = 0; i < HeavenFurui::REWARD_OPTION_COUNT; ++i) (void)reader.I32();
-                    (void)reader.I32();  // selectId：奖励界面高亮的下标，自动流程不需要
+                    (void)reader.I32();
                 }
+                if (!reader.ok()) return;
+                g_state.lastResult = result;
+                g_state.openCount = openCount;
                 break;
             }
             case HeavenFurui::OP_PICK_REWARD: {
-                g_state.lastResult = reader.I32();
-                if (g_state.lastResult == 0) (void)reader.I32();  // 抽到的奖励 id
+                const int result = reader.I32();
+                if (result == 0) (void)reader.I32();
+                if (!reader.ok()) return;
+                g_state.lastResult = result;
                 break;
             }
             case HeavenFurui::OP_BOX_BROADCAST: {
                 // 别人开了这个箱：立刻从列表摘掉，否则会对已经消失的箱发开箱请求。
                 const int32_t boxId = reader.I32();
                 const uint32_t winnerUid = reader.U32();
-                if (reader.ok() && winnerUid != g_userId.load()) {
+                if (!reader.ok()) return;
+                if (winnerUid != g_userId.load()) {
                     auto& ids = g_state.boxIds;
                     const auto end = std::remove(ids.begin(), ids.end(), static_cast<int>(boxId));
                     if (end != ids.end()) {
@@ -483,7 +490,9 @@ void ProcessHeavenFuruiResponse(const GamePacket& packet) {
             }
             case HeavenFurui::OP_STATE_PUSH: {
                 // 这里是状态码，不是宝箱数量：0 表示宝箱被开完了，5 表示本地数据过期要重查。
-                g_state.lastFlag = reader.I32();
+                const int flag = reader.I32();
+                if (!reader.ok()) return;
+                g_state.lastFlag = flag;
                 if (g_state.lastFlag == 0) {
                     g_state.boxIds.clear();
                 } else if (g_state.lastFlag == 5) {
@@ -492,7 +501,7 @@ void ProcessHeavenFuruiResponse(const GamePacket& packet) {
                 break;
             }
             default:
-                break;
+                return;
         }
 
         g_state.lastOp = operation;

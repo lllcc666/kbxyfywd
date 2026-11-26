@@ -11,18 +11,12 @@
 #include "ui_bridge.h"
 
 bool ReadPacketString(const BYTE* body, size_t bodySize, size_t& offset, std::string& out) {
-    ByteReader reader(body, bodySize, offset);
-    if (!body || offset + 2 > bodySize) {
-        return false;
-    }
-
-    uint16_t len = reader.U16();
-    if (offset + len > bodySize) {
-        return false;
-    }
-
-    out.assign(reinterpret_cast<const char*>(body + offset), len);
-    offset += len;
+    size_t cursor = offset;
+    ByteReader reader(body, bodySize, cursor);
+    const uint16_t length = reader.U16();
+    if (!reader.ok() || !reader.CanRead(length)) return false;
+    out.assign(reinterpret_cast<const char*>(body + cursor), length);
+    offset = cursor + length;
     return true;
 }
 

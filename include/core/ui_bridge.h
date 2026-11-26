@@ -1,7 +1,7 @@
 /**
  * @file ui_bridge.h
  * @brief UI 桥接器 - 统一 JavaScript 交互接口
- * 
+ *
  * 提供简化的 JavaScript 调用接口，自动处理内存管理和消息发送
  * 重构目标：减少 70% 的 JS 调用重复代码
  */
@@ -16,7 +16,7 @@
 /**
  * @class UIBridge
  * @brief UI 桥接器单例类
- * 
+ *
  * 统一管理所有 JavaScript 交互，提供类型安全的接口
  * 自动管理内存，防止泄漏
  */
@@ -125,7 +125,7 @@ public:
 private:
     UIBridge() = default;
     ~UIBridge() = default;
-    
+
     // 禁止拷贝
     UIBridge(const UIBridge&) = delete;
     UIBridge& operator=(const UIBridge&) = delete;
@@ -135,6 +135,7 @@ private:
     std::mutex m_queueMutex;                     ///< 保护下面三个字段
     std::wstring m_pendingEntries;               ///< 已拼好的 JS 数组项，项间以逗号分隔
     std::size_t m_pendingLastIndex = 0;          ///< 待下发批次里最后一条的序号，用作列表总数
+    bool m_packetResyncNeeded = false;            ///< 溢出或投递失败后，下次重建整表
     bool m_flushPosted = false;                  ///< 是否已投递刷新消息，避免每包一次 PostMessage
     unsigned int m_packetGeneration = 0;         ///< 封包列表世代号，整表重建时递增
 };

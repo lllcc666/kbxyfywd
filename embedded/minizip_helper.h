@@ -118,10 +118,10 @@ inline int UncompressRawDeflate(
         return ret;
     }
     
-    ret = inflate(&strm, 0); // Z_NO_FLUSH = 0
-    if (ret != 1) { // Z_STREAM_END = 1
+    ret = inflate(&strm, 4); // Z_FINISH
+    if (ret != 1 || strm.avail_in != 0) { // Z_STREAM_END
         inflateEnd(&strm);
-        return ret;
+        return -1;
     }
     
     *destLen = strm.total_out;
@@ -234,12 +234,15 @@ inline bool ExtractZipEntryFromMemory(
             const size_t dataOffset = localHeaderOffset + sizeof(ZipLocalFileHeader)
                                     + lfh->fileNameLength + lfh->extraFieldLength;
             
-            if (dataOffset + compressedSize > dataSize) {
+            if (dataOffset > dataSize || compressedSize > dataSize - dataOffset) {
                 return false;
             }
             
             // 解压数据
             if (compressionMethod == ZIP_COMPRESSION_STORE) {
+                if (compressedSize != uncompressedSize) {
+                    return false;
+                }
                 outData.resize(uncompressedSize);
                 memcpy(outData.data(), data + dataOffset, uncompressedSize);
                 return true;
@@ -263,8 +266,7 @@ inline bool ExtractZipEntryFromMemory(
                     return false;
                 }
                 
-                if (result == 0) {
-                    outData.resize(destLen);
+                if (result == 0 && destLen == uncompressedSize) {
                     return true;
                 }
                 outData.clear();

@@ -74,11 +74,7 @@ static const int COLLECT_ITEM_COUNT = sizeof(COLLECT_ITEMS) / sizeof(COLLECT_ITE
 
 /** 采集单个物品 */
 static BOOL CollectSingleItem(const CollectItemData& item) {
-    if (item.maxCount == 0) {
-        // 坐骑蛋特殊处理
-        return TRUE;
-    }
-
+    if (ManagedThread::StopRequested()) return FALSE;
     // 1. 跳转地图封包: Opcode 1184313, Params=mapId
     auto mapPacket = PacketBuilder()
         .SetOpcode(Opcode::ENTER_SCENE_SEND)
@@ -88,7 +84,7 @@ static BOOL CollectSingleItem(const CollectItemData& item) {
     if (!SendPacket(g_LastGameSocket, mapPacket.data(), static_cast<DWORD>(mapPacket.size()))) {
         return FALSE;
     }
-    ManagedThread::SleepCancellable(400);
+    if (!ManagedThread::SleepCancellable(400)) return FALSE;
 
     // 2. 第二个封包: Opcode 1184319
     auto packet2 = PacketBuilder()
@@ -99,7 +95,7 @@ static BOOL CollectSingleItem(const CollectItemData& item) {
     if (!SendPacket(g_LastGameSocket, packet2.data(), static_cast<DWORD>(packet2.size()))) {
         return FALSE;
     }
-    ManagedThread::SleepCancellable(265);
+    if (!ManagedThread::SleepCancellable(265)) return FALSE;
 
     // 3. 第三个封包: Opcode 1184798
     auto packet3 = PacketBuilder()
@@ -110,9 +106,10 @@ static BOOL CollectSingleItem(const CollectItemData& item) {
     if (!SendPacket(g_LastGameSocket, packet3.data(), static_cast<DWORD>(packet3.size()))) {
         return FALSE;
     }
-    ManagedThread::SleepCancellable(265);
+    if (!ManagedThread::SleepCancellable(265)) return FALSE;
 
     // 循环采集（基于响应包判断完成）
+    bool allConfirmed = true;
     for (int i = 0; i < item.maxCount; i++) {
         // 重置采集状态
         g_collectStatus = 0;
@@ -145,30 +142,28 @@ static BOOL CollectSingleItem(const CollectItemData& item) {
         // 等待服务端返回 statusid=1（开始采集动画）
         // 超时设置：最多等待 3 秒
         int waitCount = 0;
-        while (g_collectStatus != 1 && waitCount < 30) {
-            ManagedThread::SleepCancellable(100);
-            waitCount++;
-            // 检查错误状态
-            if (g_collectStatus == -1) {
-                // 每日采集次数用完
-                UIBridge::Instance().UpdateHelperText(std::wstring(item.name) + L": 每日采集次数已用完");
-                return FALSE;
-            }
-            if (g_collectStatus == -2) {
-                // 未装备采集工具
-                UIBridge::Instance().UpdateHelperText(std::wstring(item.name) + L": 未装备采集工具");
-                return FALSE;
-            }
+        while (g_collectStatus == 0 && waitCount < 30) {
+            if (!ManagedThread::SleepCancellable(100)) return FALSE;
+            ++waitCount;
         }
-
-        // 等待采集完成响应（statusid=2 或 statusid=3）
-        // 超时设置：最多等待 15 秒（采集动画约 10-13 秒）
-        g_collectFinished = false;
+        const int startStatus = g_collectStatus.load();
+        if (startStatus == -1) {
+            UIBridge::Instance().UpdateHelperText(std::wstring(item.name) + L": 每日采集次数已用完");
+            return FALSE;
+        }
+        if (startStatus == -2) {
+            UIBridge::Instance().UpdateHelperText(std::wstring(item.name) + L": 未装备采集工具");
+            return FALSE;
+        }
+        // 不重置完成标志：开始与完成通知可能在同一次等待间隔内相继到达。
+        // 即使开始通知缺失，也保留原有完成等待及收尾操作。
         waitCount = 0;
         while (!g_collectFinished && waitCount < 150) {
-            ManagedThread::SleepCancellable(100);
-            waitCount++;
+            if (!ManagedThread::SleepCancellable(100)) return FALSE;
+            ++waitCount;
         }
+        if (ManagedThread::StopRequested()) return FALSE;
+        const int finalStatus = g_collectStatus.load();
 
         // 5. 结束采集封包: Params=2, Body=stuffId
         // 以前这里是手搓的 16 字节数组（Magic/Length/Opcode 逐字节写死），
@@ -183,19 +178,17 @@ static BOOL CollectSingleItem(const CollectItemData& item) {
             return FALSE;
         }
 
-        // 如果收到 statusid=3，表示采集全部结束，跳出循环
-        if (g_collectStatus == 3) {
-            break;
-        }
-        
-        ManagedThread::SleepCancellable(300);
+        // 保留原有收尾及后续次数；超时只影响本地结果，不额外重试。
+        if (finalStatus == 3 || g_collectStatus == 3) break;
+        if (!g_collectFinished.load()) allConfirmed = false;
+        if (!ManagedThread::SleepCancellable(300)) return FALSE;
     }
-
-    return TRUE;
+    return allConfirmed;
 }
 
 /** 处理坐骑蛋采集 */
 static BOOL CollectMountEgg() {
+    bool allSent = true;
     // 坐骑蛋需要特殊处理：拾取场景中的坐骑蛋
     // 封包格式：所有数值都是小端序
     
@@ -215,8 +208,8 @@ static BOOL CollectMountEgg() {
     mapPacket[9] = 0x07;
     mapPacket[10] = 0x00;
     mapPacket[11] = 0x00;
-    SendPacket(g_LastGameSocket, mapPacket, 12);
-    ManagedThread::SleepCancellable(300);
+    if (!SendPacket(g_LastGameSocket, mapPacket, 12)) allSent = false;
+    if (!ManagedThread::SleepCancellable(300)) return FALSE;
 
     // 2. 发送拾取封包: 44530800001912007952000000000000
     // Opcode 1185792 = 0x00121900，小端序: 00 19 12 00
@@ -243,8 +236,8 @@ static BOOL CollectMountEgg() {
     packet[17] = 0x00;
     packet[18] = 0x00;
     packet[19] = 0x00;
-    SendPacket(g_LastGameSocket, packet, 20);
-    ManagedThread::SleepCancellable(400);
+    if (!SendPacket(g_LastGameSocket, packet, 20)) allSent = false;
+    if (!ManagedThread::SleepCancellable(400)) return FALSE;
 
     // 3. 跳转到地图 10969: 封包 4453000039121200F92A0000
     // mapId 10969 = 0x00002AF9，小端序: F9 2A 00 00
@@ -252,16 +245,16 @@ static BOOL CollectMountEgg() {
     mapPacket[9] = 0x2A;
     mapPacket[10] = 0x00;
     mapPacket[11] = 0x00;
-    SendPacket(g_LastGameSocket, mapPacket, 12);
-    ManagedThread::SleepCancellable(300);
+    if (!SendPacket(g_LastGameSocket, mapPacket, 12)) allSent = false;
+    if (!ManagedThread::SleepCancellable(300)) return FALSE;
 
     // 4. 发送拾取封包: Params 41220 = 0x0000A104
     packet[8] = 0x04;  // Params: 41220 小端序
     packet[9] = 0xA1;
     packet[10] = 0x00;
     packet[11] = 0x00;
-    SendPacket(g_LastGameSocket, packet, 20);
-    ManagedThread::SleepCancellable(400);
+    if (!SendPacket(g_LastGameSocket, packet, 20)) allSent = false;
+    if (!ManagedThread::SleepCancellable(400)) return FALSE;
 
     // 5. 跳转到地图 4103: 封包 4453000039121200A20F0000
     // mapId 4103 = 0x00001007，小端序: 07 10 00 00
@@ -271,12 +264,12 @@ static BOOL CollectMountEgg() {
     mapPacket[9] = 0x0F;
     mapPacket[10] = 0x00;
     mapPacket[11] = 0x00;
-    SendPacket(g_LastGameSocket, mapPacket, 12);
-    ManagedThread::SleepCancellable(300);
+    if (!SendPacket(g_LastGameSocket, mapPacket, 12)) allSent = false;
+    if (!ManagedThread::SleepCancellable(300)) return FALSE;
 
     // 6. 发送拾取封包
-    SendPacket(g_LastGameSocket, packet, 20);
-    ManagedThread::SleepCancellable(400);
+    if (!SendPacket(g_LastGameSocket, packet, 20)) allSent = false;
+    if (!ManagedThread::SleepCancellable(400)) return FALSE;
 
     // 7. 跳转到地图 10004: 封包 445300003912120014270000
     // mapId 10004 = 0x00002714，小端序: 14 27 00 00
@@ -284,14 +277,14 @@ static BOOL CollectMountEgg() {
     mapPacket[9] = 0x27;
     mapPacket[10] = 0x00;
     mapPacket[11] = 0x00;
-    SendPacket(g_LastGameSocket, mapPacket, 12);
-    ManagedThread::SleepCancellable(300);
+    if (!SendPacket(g_LastGameSocket, mapPacket, 12)) allSent = false;
+    if (!ManagedThread::SleepCancellable(300)) return FALSE;
 
     // 8. 发送拾取封包
-    SendPacket(g_LastGameSocket, packet, 20);
-    ManagedThread::SleepCancellable(400);
+    if (!SendPacket(g_LastGameSocket, packet, 20)) allSent = false;
+    if (!ManagedThread::SleepCancellable(400)) return FALSE;
 
-    return TRUE;
+    return allSent;
 }
 
 /** 采集线程函数 */
@@ -299,7 +292,9 @@ static DWORD WINAPI CollectThreadProc(LPVOID lpParam) {
     DWORD flags = *(DWORD*)lpParam;
     delete (DWORD*)lpParam;
     
-    g_collectAutoMode = true;
+    struct CollectGuard { ~CollectGuard() { g_collectAutoMode = false; } } collectGuard;
+    bool allConfirmed = true;
+    bool hasUnconfirmedEgg = false;
     UIBridge::Instance().UpdateHelperText(L"开始一键采集...");
     
     // 按照标志位采集
@@ -314,29 +309,30 @@ static DWORD WINAPI CollectThreadProc(LPVOID lpParam) {
         const CollectItemData& item = COLLECT_ITEMS[i];
         
         if (item.maxCount == 0) {
-            // 坐骑蛋
-            CollectMountEgg();
-            UIBridge::Instance().UpdateHelperText(L"拾取坐骑蛋完成");
+            const bool sent = CollectMountEgg();
+            if (ManagedThread::StopRequested()) return 0;
+            allConfirmed = false;
+            hasUnconfirmedEgg = sent;
+            UIBridge::Instance().UpdateHelperText(sent ? L"已发送拾取请求，结果未确认" : L"拾取坐骑蛋请求未全部发送");
         } else {
-            // 普通采集
-            if (CollectSingleItem(item)) {
-                UIBridge::Instance().UpdateHelperText(std::wstring(item.name) + L"采集完成");
-            } else {
-                UIBridge::Instance().UpdateHelperText(std::wstring(item.name) + L"采集失败");
-            }
+            const bool confirmed = CollectSingleItem(item);
+            if (ManagedThread::StopRequested()) return 0;
+            allConfirmed = allConfirmed && confirmed;
+            UIBridge::Instance().UpdateHelperText(std::wstring(item.name) +
+                (confirmed ? L"采集完成" : L"采集未确认或失败"));
         }
-        
-        ManagedThread::SleepCancellable(500);
+        if (!ManagedThread::SleepCancellable(500)) return 0;
     }
     
     // 采集完成，返回地图
     // 易语言封包: 445300003912120086030000
     // 地图ID: 86 03 00 00 → 小端序 0x00000386 = 902
-    SendEnterScenePacket(902);
-    ManagedThread::SleepCancellable(500);
-    
-    UIBridge::Instance().UpdateHelperText(L"一键采集完成！");
-    g_collectAutoMode = false;
+    if (ManagedThread::StopRequested()) return 0;
+    const bool returned = SendEnterScenePacket(902);
+    if (!ManagedThread::SleepCancellable(500)) return 0;
+    UIBridge::Instance().UpdateHelperText(allConfirmed && returned ? L"一键采集完成！" :
+        hasUnconfirmedEgg ? L"一键采集结束：坐骑蛋拾取结果未确认，可能还有未完成项目" :
+        L"一键采集结束：存在失败或未确认项目");
     
     return 0;
 }
@@ -353,15 +349,13 @@ BOOL StartOneKeyCollectPacket(DWORD flags) {
         return FALSE;
     }
     
+    if (g_collectAutoMode.exchange(true)) return FALSE;
     DWORD* pFlags = new DWORD(flags);
-    // 走受管线程：退出时统一 RequestStopAll/JoinAll。
-    if (ManagedThread::Start(L"collect", [pFlags]() { CollectThreadProc(pFlags); })) {
-        return TRUE;
-    } else {
-        delete pFlags;
-        UIBridge::Instance().UpdateHelperText(L"启动采集线程失败");
-        return FALSE;
-    }
+    if (ManagedThread::Start(L"collect", [pFlags]() { CollectThreadProc(pFlags); })) return TRUE;
+    delete pFlags;
+    g_collectAutoMode = false;
+    UIBridge::Instance().UpdateHelperText(L"启动采集线程失败");
+    return FALSE;
 }
 
 /** 处理采集响应（在HookedRecv中调用）
