@@ -8,13 +8,19 @@
 #include "byte_reader.h"
 #include "hook_shared.h"
 #include "packet_builder.h"
+#include "scene_protocol.h"
 #include "ui_bridge.h"
 #include "wpe_hook_internal.h"
 
-CRITICAL_SECTION g_towerCS;  // 玄塔临界区
+static CRITICAL_SECTION g_towerCS;  // 玄塔临界区
 
 // EXIT_WORLD_BACK 属于共用通道，只在本次回家等待窗口内观察。
-std::atomic<bool> g_towerMapLeft{false};
+static std::atomic<bool> g_towerMapLeft{false};
+
+void OnTowerSceneEntered() {
+    g_towerMapLeft.store(false);
+}
+
 static bool g_towerWaitingMapExit = false;  // 由 g_towerCS 保护
 
 // 玄塔活动全局变量
@@ -85,16 +91,6 @@ BOOL SendThrowBonesPacket() {
         .Build();
     // 同样带回包等待，THROW_BONES 的 operation==2 回包是本模块解析的那一条
     return SendPacketBytes(packet, Opcode::TRIAL_BACK, 3000, 341, true);
-}
-
-// 退出世界（回家第一步）
-// Opcode: 退出世界, Params: userId
-BOOL SendExitScenePacket(uint32_t userId) {
-    auto packet = PacketBuilder()
-        .SetOpcode(Opcode::EXIT_WORLD_SEND)
-        .SetParams(userId)
-        .Build();
-    return SendPacketBytes(packet);
 }
 
 // 查询玄塔结果

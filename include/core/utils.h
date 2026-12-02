@@ -1,7 +1,7 @@
 /**
  * @file utils.h
  * @brief 工具函数和通用组件
- * 
+ *
  * 提供编码转换、线程同步等通用功能
  */
 
@@ -38,6 +38,9 @@ std::string WideToUtf8(const std::wstring& wide);
  */
 std::wstring MultiToWide(const std::string& bytes, unsigned int codepage);
 
+// UI 消息与更新配置共用同一空白口径。
+std::wstring TrimWhitespace(const std::wstring& value);
+
 bool TryParseInt32Decimal(const std::string& text, int32_t& value);
 bool TryParseUInt32Decimal(const std::string& text, uint32_t& value);
 
@@ -48,10 +51,10 @@ bool TryParseUInt32Decimal(const std::string& text, uint32_t& value);
 /**
  * @class CriticalSectionGuard
  * @brief RAII风格的临界区自动锁
- * 
+ *
  * 构造时自动进入临界区，析构时自动离开临界区
  * 确保异常安全，避免死锁
- * 
+ *
  * @example
  * @code
  * CriticalSectionLock lock(cs);
@@ -65,7 +68,7 @@ public:
      * @brief 构造函数，自动进入临界区
      * @param cs 临界区对象的引用
      */
-    explicit CriticalSectionLock(CRITICAL_SECTION& cs) 
+    explicit CriticalSectionLock(CRITICAL_SECTION& cs)
         : m_cs(cs) {
         EnterCriticalSection(&m_cs);
     }
@@ -92,7 +95,7 @@ private:
 /**
  * @class CriticalSectionScope
  * @brief 临界区的生命周期管理类
- * 
+ *
  * 构造时初始化临界区，析构时删除临界区
  * 配合 CriticalSectionLock 使用
  *

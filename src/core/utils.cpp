@@ -6,6 +6,13 @@
 #include <cerrno>
 #include <cstdlib>
 
+std::wstring TrimWhitespace(const std::wstring& value) {
+    const size_t start = value.find_first_not_of(L" \t\r\n");
+    if (start == std::wstring::npos) return L"";
+    const size_t end = value.find_last_not_of(L" \t\r\n");
+    return value.substr(start, end - start + 1);
+}
+
 // 将UTF-8字符串转换为宽字符字符串
 std::wstring Utf8ToWide(const std::string& utf8)
 {

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 /// 越界安全的小端读取器。
@@ -66,6 +67,26 @@ public:
                              (static_cast<uint16_t>(m_data[m_offset + 1]) << 8);
         m_offset += sizeof(uint16_t);
         return val;
+    }
+
+    // AS3 writeUTF/readUTF 的 U16 字节长度 + UTF-8 字节；失败时游标和输出均保持原值。
+    // 空串不访问末尾元素，也不对空缓冲区进行指针运算。
+    bool ReadString(std::string& value) {
+        if (!m_ok) return false;
+        const size_t start = m_offset;
+        const uint16_t length = U16();
+        if (!m_ok || !CanReadRaw(length)) {
+            m_offset = start;
+            m_ok = false;
+            return false;
+        }
+        std::string parsed;
+        if (length != 0) {
+            parsed.assign(reinterpret_cast<const char*>(m_data + m_offset), length);
+        }
+        m_offset += length;
+        value.swap(parsed);
+        return true;
     }
 
     bool ok() const { return m_ok; }  // 至今为止没有任何一次越界

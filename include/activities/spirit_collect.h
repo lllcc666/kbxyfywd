@@ -33,12 +33,10 @@ struct SpiritInfo {
 };
 
 struct SpiritCollectState {
-    std::vector<SpiritInfo> spiritList;
     int dailyOutLimit = 0;
     int weeklyOutLimit = 0;
 
     void Reset() {
-        spiritList.clear();
         dailyOutLimit = 0;
         weeklyOutLimit = 0;
     }

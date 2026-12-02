@@ -22,6 +22,14 @@ add_executable(WebView2Demo WIN32
     ${SRC_DIR}/hook/wpe_hook.cpp
     ${SRC_DIR}/hook/horse_competition.cpp
     ${SRC_DIR}/hook/latest_activities.cpp
+    ${SRC_DIR}/hook/latest_activity_catalog.cpp
+    ${SRC_DIR}/hook/latest_activity_response.cpp
+    ${SRC_DIR}/hook/latest_activity_requests.cpp
+    ${INCLUDE_DIR}/activities/latest_activity_ids.h
+    ${INCLUDE_DIR}/activities/latest_activity_catalog.h
+    ${INCLUDE_DIR}/activities/latest_activity_types.h
+    ${INCLUDE_DIR}/activities/latest_activity_response.h
+    ${INCLUDE_DIR}/activities/latest_activity_requests.h
     ${SRC_DIR}/hook/wpe_hook_helpers.cpp
     ${SRC_DIR}/hook/hook_shared.cpp
     ${SRC_DIR}/hook/dungeon_jump.cpp
@@ -51,6 +59,11 @@ add_executable(WebView2Demo WIN32
     ${SRC_DIR}/protocol/packet_parser.cpp
     ${SRC_DIR}/protocol/battle_session.cpp
     ${SRC_DIR}/protocol/packet_builder.cpp
+    ${SRC_DIR}/protocol/battle_packet_parser.cpp
+    ${SRC_DIR}/protocol/battle_packet_presentation.cpp
+    ${INCLUDE_DIR}/protocol/battle_packet_internal.h
+    ${SRC_DIR}/protocol/scene_protocol.cpp
+    ${INCLUDE_DIR}/protocol/scene_protocol.h
     ${SRC_DIR}/core/ui_bridge.cpp
     ${SRC_DIR}/core/web_message_handler.cpp
 
@@ -163,12 +176,33 @@ add_custom_command(
     VERBATIM
 )
 
+# UI 源文件按职责维护，构建时展开为单文件资源；任何资产变化都触发重新嵌入。
+set(UI_ASSETS
+    "${RESOURCES_DIR}/ui/styles/main.css"
+    "${RESOURCES_DIR}/ui/js/error-handler.js"
+    "${RESOURCES_DIR}/ui/js/base-bridge.js"
+    "${RESOURCES_DIR}/ui/js/packet-list.js"
+    "${RESOURCES_DIR}/ui/js/lingyu.js"
+    "${RESOURCES_DIR}/ui/js/activities.js"
+    "${RESOURCES_DIR}/ui/js/helper-log.js"
+    "${RESOURCES_DIR}/ui/js/bootstrap.js"
+    "${RESOURCES_DIR}/ui/js/packet-controls.js"
+    "${RESOURCES_DIR}/ui/js/battle.js"
+    "${RESOURCES_DIR}/ui/js/inventory.js"
+    "${RESOURCES_DIR}/ui/js/boss.js"
+    "${RESOURCES_DIR}/ui/js/dialogs.js"
+    "${RESOURCES_DIR}/ui/js/dungeon.js"
+    "${RESOURCES_DIR}/ui/js/spirit.js"
+    "${RESOURCES_DIR}/ui/js/pvp.js"
+)
+target_sources(WebView2Demo PRIVATE ${UI_ASSETS})
+
 # 添加自定义命令：把 ui.html 转换为头文件
 add_custom_command(
     OUTPUT "${EMBEDDED_DIR}/ui_html.h"
     COMMAND "${Python3_EXECUTABLE}" "${SCRIPTS_DIR}/embed_html.py"
         "${RESOURCES_DIR}/ui.html" "${EMBEDDED_DIR}/ui_html.h"
-    DEPENDS "${SCRIPTS_DIR}/embed_html.py" "${RESOURCES_DIR}/ui.html"
+    DEPENDS "${SCRIPTS_DIR}/embed_html.py" "${RESOURCES_DIR}/ui.html" ${UI_ASSETS}
     COMMENT "Embedding UI.html into header file..."
     VERBATIM
 )
@@ -177,6 +211,17 @@ add_custom_command(
 target_sources(WebView2Demo PRIVATE
     ${EMBEDDED_DIR}/webview2loader_data.h
     ${EMBEDDED_DIR}/ui_html.h
+)
+
+# 配方输入包含不随源码分发的缓存，不能在普通构建时静默用不完整缓存重写提交的头。
+# 需要更新配方时显式构建此目标；生成器会校验输入并拒绝删除已有节点。
+add_custom_target(regenerate_story_recipe
+    COMMAND "${Python3_EXECUTABLE}" "${SCRIPTS_DIR}/gen_story_recipe.py"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    SOURCES "${SCRIPTS_DIR}/gen_story_recipe.py" "${SCRIPTS_DIR}/_safe_io.py"
+            "${INCLUDE_DIR}/activities/story_task_recipe.h"
+    COMMENT "Regenerating story recipe from validated local XML caches..."
+    VERBATIM
 )
 
 # 设置输出目录

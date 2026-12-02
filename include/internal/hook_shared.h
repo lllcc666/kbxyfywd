@@ -9,7 +9,7 @@
 
 #include "managed_thread.h"
 #include "packet_types.h"
-#include "wpe_hook.h"
+#include "packet_io.h"
 
 // ============================================================================
 // 活动模块共享原语

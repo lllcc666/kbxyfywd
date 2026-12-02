@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "battle_packets.h"
 #include "battle_six.h"
 #include "byte_reader.h"
 #include "dungeon_jump.h"

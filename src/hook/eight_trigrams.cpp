@@ -23,13 +23,20 @@
 #include "task_zone_internal.h"
 #include "ui_bridge.h"
 #include "utils.h"
-#include "wpe_hook.h"
+#include "activity_actions.h"
+#include "scene_protocol.h"
+#include "packet_io.h"
+#include "battle_packets.h"
 #include "wpe_hook_internal.h"
 
 // 八卦灵盘任务区 owner：运行标记、会话号和地图进入状态统一由这里维护。
 std::atomic<bool> g_taskZoneRunning{false};
 std::atomic<unsigned long long> g_taskZoneSession{0};
 std::atomic<bool> g_taskZoneMapEntered{false};
+
+void OnTaskZoneSceneEntered() {
+    g_taskZoneMapEntered.store(true);
+}
 
 // 八卦灵盘进度缓存：结构定义见 task_zone_internal.h，跨模块只通过函数访问。
 EightTrigramsProgressState g_eightTrigramsProgress;
@@ -187,7 +194,7 @@ static void PushHuangchengWeijiProgressToUi(uint32_t taskId = HUANGCHENG_WEIJI_T
                           L", acceptedSubtaskIds:" + BuildUInt32JsonArray(acceptedSubtaskIds) +
                           L", finishedSubtaskIds:" + BuildUInt32JsonArray(finishedSubtaskIds) +
                           L"}); }";
-    PostScriptToUI(script);
+    UIBridge::Instance().ExecuteJS(script);
 }
 
 static void UpdateEightTrigramsResumeHint(size_t nextIndex) {
@@ -677,7 +684,7 @@ void UpdateTaskZoneUi(const std::wstring& text, bool running) {
     std::wstring script = L"if(window.updateTaskZoneStatus) { window.updateTaskZoneStatus('" +
                           UIBridge::EscapeJsonString(text) + L"', " +
                           (running ? L"true" : L"false") + L"); }";
-    PostScriptToUI(script);
+    UIBridge::Instance().ExecuteJS(script);
 }
 
 BOOL QueryTaskZoneUserTaskListProgress(uint32_t taskId) {

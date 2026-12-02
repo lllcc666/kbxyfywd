@@ -11,7 +11,7 @@
 #include "packet_builder.h"
 #include "packet_protocol.h"
 #include "ui_bridge.h"
-#include "wpe_hook.h"
+#include "packet_io.h"
 
 // 小游戏总线实现。报文格式见 little_game.h 的注释与
 // AS3 LittlegameControl.as:57/63/78。
@@ -27,7 +27,7 @@ BOOL SendLittleGameStart(int gameType) {
                       .WriteInt32(0)
                       .WriteInt32(0)
                       .Build();
-    return SendPacketBytes(packet);
+    return SendPacketBytesOnce(packet);
 }
 
 BOOL SendLittleGameStartCompact(int gameType) {
@@ -36,11 +36,12 @@ BOOL SendLittleGameStartCompact(int gameType) {
                       .SetParams(static_cast<uint32_t>(gameType))
                       .WriteInt32(0)
                       .Build();
-    return SendPacketBytes(packet);
+    return SendPacketBytesOnce(packet);
 }
 
-BOOL SendLittleGameEnd(int gameType, int level, int score, int sessionId) {
-    auto packet = PacketBuilder()
+namespace {
+std::vector<BYTE> BuildLittleGameEnd(int gameType, int level, int score, int sessionId) {
+    return PacketBuilder()
                       .SetOpcode(Opcode::LITTLE_GAME_SEND)
                       .SetParams(static_cast<uint32_t>(gameType))
                       .WriteInt32(4)
@@ -50,7 +51,16 @@ BOOL SendLittleGameEnd(int gameType, int level, int score, int sessionId) {
                       .WriteInt32(0)
                       .WriteInt32(0)
                       .Build();
-    return SendPacketBytes(packet);
+}
+}  // namespace
+
+BOOL SendLittleGameEnd(int gameType, int level, int score, int sessionId) {
+    return SendPacketBytesOnce(BuildLittleGameEnd(gameType, level, score, sessionId));
+}
+
+BOOL SendLittleGameEndForCleanup(int gameType, int level, int score, int sessionId) {
+    if (sessionId <= 0) return FALSE;
+    return SendPacketBytesForCleanup(BuildLittleGameEnd(gameType, level, score, sessionId));
 }
 
 BOOL SendLittleGameEndCompact(int gameType, int level, int score, int sessionId) {
@@ -62,7 +72,7 @@ BOOL SendLittleGameEndCompact(int gameType, int level, int score, int sessionId)
                       .WriteInt32(score)
                       .WriteInt32(sessionId)
                       .Build();
-    return SendPacketBytes(packet);
+    return SendPacketBytesOnce(packet);
 }
 
 namespace {
@@ -124,7 +134,7 @@ void StartKnowledgeGardenAsync(int roundCount, int holdMs) {
         std::wstring script = L"if (window.updateDailyTaskStatus) { window.updateDailyTaskStatus(\"";
         script += UIBridge::EscapeJsonString(buf);
         script += L"\", false); }";
-        PostScriptToUI(script);
+        UIBridge::Instance().ExecuteJS(script);
     });
 
     if (!started) {

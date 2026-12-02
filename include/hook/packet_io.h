@@ -56,12 +56,4 @@ void AppendPacketAndShow(const PACKET& packet);
 void SyncPacketsToUI();
 
 extern std::atomic<uint32_t> g_userId;
-extern std::atomic<HWND> g_hWnd;
-extern std::atomic<bool> g_autoHeal;
-extern std::atomic<bool> g_blockBattle;
-extern std::atomic<bool> g_autoGoHome;
-extern std::atomic<int32_t> g_battleCounter;
-extern std::atomic<bool> g_collectFinished;
-extern std::atomic<bool> g_collectAutoMode;
-extern std::atomic<int> g_collectStatus;
 SOCKET GetLastGameSocket();

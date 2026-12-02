@@ -6,6 +6,9 @@
 #include <string>
 #include <vector>
 
+#include "app_host.h"
+#include "activity_actions.h"
+#include "window_messages.h"
 #include "activity_states_internal.h"
 #include "battle_six.h"
 #include "byte_reader.h"
@@ -23,7 +26,7 @@ std::mutex g_packItemsMutex;
 // ============ 灵玉相关功能实现 ============
 
 // 解析 JSON 数组字符串，如 ["37","52"] 或 ['37','52']，返回 "37_52" 格式
-static std::string ParseIndicesArray(const std::wstring& jsonArray) {
+static std::string BuildDecomposeIndexList(const std::wstring& jsonArray) {
     std::string result;
 
     // 直接转换为 ANSI 字符串
@@ -253,7 +256,7 @@ BOOL SendDecomposeLingyuPacket(const std::wstring& jsonArray) {
     }
 
     // 解析 JSON 数组，构造 indices 字符串
-    std::string indices = ParseIndicesArray(jsonArray);
+    std::string indices = BuildDecomposeIndexList(jsonArray);
     if (indices.empty()) {
         return FALSE;
     }

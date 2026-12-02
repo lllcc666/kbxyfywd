@@ -2,7 +2,11 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <string>
+
+// 窗口宿主拥有句柄；封包传输层不再暴露窗口状态。
+extern std::atomic<HWND> g_hWnd;
 
 namespace AppHost {
 

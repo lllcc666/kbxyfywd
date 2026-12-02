@@ -13,7 +13,7 @@
 #include "spirit_collect.h"
 #include "ui_bridge.h"
 #include "utils.h"
-#include "wpe_hook.h"
+#include "packet_io.h"
 
 // ============================================================================
 // 精魄赠送系统功能实现 (SpiritCollect)
@@ -171,8 +171,7 @@ void ProcessSpiritPresuresResponse(const GamePacket& packet) {
     }
 
     jsCode += L"]}); }";
-    g_spiritCollectState.spiritList = std::move(spirits);
-    PostScriptToUI(jsCode);
+    UIBridge::Instance().ExecuteJS(jsCode);
 }
 
 /**
@@ -208,7 +207,7 @@ void ProcessSpiritCollectResponse(const GamePacket& packet) {
         jsCode += L"mOut: " + std::to_wstring(monthlyOut) + L",";
         jsCode += L"wIn: " + std::to_wstring(weeklyIn) + L",";
         jsCode += L"mIn: " + std::to_wstring(monthlyIn) + L"}}); }";
-        PostScriptToUI(jsCode);
+        UIBridge::Instance().ExecuteJS(jsCode);
         return;
     }
 
@@ -223,7 +222,7 @@ void ProcessSpiritCollectResponse(const GamePacket& packet) {
         jsCode += L"type: 'history',";
         jsCode += L"recordType: " + std::to_wstring(recordType) + L",";
         jsCode += L"json: '" + UIBridge::EscapeJsonString(Utf8ToWide(jsonText)) + L"'}); }";
-        PostScriptToUI(jsCode);
+        UIBridge::Instance().ExecuteJS(jsCode);
         return;
     }
 }

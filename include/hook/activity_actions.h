@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 #include "packet_types.h"
+// 历史活动入口兼容；场景协议的新消费端应直接 include scene_protocol.h。
+#include "scene_protocol.h"
 
 BOOL InitializeWpeHook();
 VOID CleanupWpeHook();
@@ -24,15 +26,6 @@ BOOL SendFamilyDefendPacket();
 BOOL SendShopSurprisePacket();
 BOOL SendBeibeiHealPacket();
 BOOL SendMD5CheckReplyPacket(int index);
-BOOL SendEnterScenePacket(int mapId, uint32_t expectedOpcode = 0, DWORD timeoutMs = 0);
-BOOL SendDanceActivityPacketEx(int params, const std::vector<int32_t>& bodyValues);
-BOOL SendDanceStagePacketEx(int params, const std::vector<int32_t>& bodyValues);
-BOOL SendDanceEnterPacket();
-BOOL SendDanceStartPacket();
-BOOL SendDanceProcessPacketEx(int serverTime, int danceCounter);
-BOOL SendDanceEndPacketEx();
-BOOL SendDanceExitPacketEx();
-BOOL SendDanceSubmitScorePacket(int serverScore);
 void ProcessDanceActivityResponse(const GamePacket& packet);
 void ProcessDanceStageResponse(const GamePacket& packet);
 BOOL SendDanceContestPacket();
@@ -43,7 +36,6 @@ BOOL SendStormTrialPacket();
 BOOL SendTowerCheckInfoPacket();
 BOOL SendBuyDicePacket();
 BOOL SendThrowBonesPacket();
-BOOL SendExitScenePacket(uint32_t userId);
 BOOL SendReenterTowerMapPacket();
 BOOL StartOneKeyTowerPacket();
 void ProcessTowerActivityResponse(const GamePacket& packet);

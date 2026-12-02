@@ -1,6 +1,6 @@
 #pragma once
 
-#include "wpe_hook.h"
+#include "packet_types.h"
 
 #include <atomic>
 #include <cstdint>
@@ -39,43 +39,43 @@ enum HorseCompetitionPhase {
 };
 
 struct HorseMemberInfo {
-    int room_id = 0;
-    uint32_t player_id = 0;
-    std::wstring player_name;
-    int world_id = 0;
+    int roomId = 0;
+    uint32_t playerId = 0;
+    std::wstring playerName;
+    int worldId = 0;
     int status = 0;
     int sex = 0;
-    int join_time = 0;
-    int settle_time = 0;
+    int joinTime = 0;
+    int settleTime = 0;
     int distance = 0;
     int cheat = 0;
     int rank = 0;
-    int horse_id = 0;
-    int horse_Iid = 0;
-    int horse_base_Hp = 0;
-    int horse_base_speed = 0;
-    int horse_base_intimate = 0;
-    double cost_time = 0.0;
+    int horseId = 0;
+    int horseIid = 0;
+    int horseBaseHp = 0;
+    int horseBaseSpeed = 0;
+    int horseBaseIntimate = 0;
+    double costTime = 0.0;
     std::vector<int> flag;
 
     void Reset() {
-        room_id = 0;
-        player_id = 0;
-        player_name.clear();
-        world_id = 0;
+        roomId = 0;
+        playerId = 0;
+        playerName.clear();
+        worldId = 0;
         status = 0;
         sex = 0;
-        join_time = 0;
-        settle_time = 0;
+        joinTime = 0;
+        settleTime = 0;
         distance = 0;
         cheat = 0;
         rank = 0;
-        horse_id = 0;
-        horse_Iid = 0;
-        horse_base_Hp = 0;
-        horse_base_speed = 0;
-        horse_base_intimate = 0;
-        cost_time = 0.0;
+        horseId = 0;
+        horseIid = 0;
+        horseBaseHp = 0;
+        horseBaseSpeed = 0;
+        horseBaseIntimate = 0;
+        costTime = 0.0;
         flag.clear();
     }
 };

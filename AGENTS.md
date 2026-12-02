@@ -3,7 +3,7 @@
 给在本仓库里写代码的 AI / 人类协作者的硬约束。这里的每一条都对应一次已经发生过的真实故障，
 不是风格偏好。违反其中任何一条，改动应被拒绝合入。
 
-详细的问题清单与整改依据见 `docs/code-audit-report.md`。
+当前维护边界与整改记录见 `docs/code-audit-report.md`；文档索引见 `docs/README.md`。历史分析不代表当前实现或在线活动集合。
 
 ## 构建
 
@@ -51,8 +51,8 @@ cmake --build build_new --config Release --target WebView2Demo
   但仍然不要删掉语义性的守卫（例如「这个分支要求至少有 N 字节才成立」）。
 - 新增 opcode 必须在 `include/protocol/packet_protocol.h` 的 `namespace Opcode` 里命名，
   **一个数值只准有一个名字**。需要贴合语境的别名要先确认协议层确实同一条，否则另起数值。
-- 注册回包处理器时核对**请求侧真实使用的 opcode**。历史上出现过三处注册的 opcode 与
-  请求侧根本不是同族（1316503 / 1318401 / 1185685），注册了但永远不会触发。
+- 注册回包处理器时核对 AS3 `MsgDoc` 中**请求/响应的配对关系**，不要按数值相近或名称推断。
+  请求与回包的数值通常不同；必须用控制器发送点和模型接收点验证，不能沿用旧审计的误报。
 
 ## 注入 JS（P0）
 
@@ -94,6 +94,11 @@ cmake --build build_new --config Release --target WebView2Demo
   `include/activities/story_task_recipe.h`（由 `scripts/` 下的脚本生成）。
 - 新增 `.cpp` / `.h` 必须登记到 `CMakeLists.txt`（源文件是显式列表，不是通配）。
 - 头文件 `#include` 用短名（`"managed_thread.h"`），搜索根是 `include/` 各子目录。
+- 源码直接包含所需职责头，不依赖兼容聚合头 `wpe_hook.h` 的隐式导入。
+- 本地字段采用 `camelCase`，类型与函数采用 `PascalCase`，局部/新常量采用 `kPascalCase`；协议 JSON 键按线上契约保留原拼写，不能随 C++ 字段改名。
+- UI 阶段通过枚举/显式状态值传递，不得从提示文案、中文关键词或异常字符串反推。
+- UI 源码为 `resources/ui.html` 页面壳及 `resources/ui/` 下职责资源；新增资产登记 CMake 的 `UI_ASSETS`，构建后仍是自包含单文件。
+- 主线配方通过显式 `regenerate_story_recipe` 目标重建；本地缓存不完整时不要让普通构建自动覆盖已提交的配方。
 - 不要为了「防御性」给每个入口都加判空 —— `ShowWindow` / `PostMessage` 对空句柄本身安全。
   防御要加在真实会失败的地方（`get_CoreWebView2` 失败、`Build()` 返回空 vector、
   `SendPacket` 超时），并且失败必须能传到调用方，不能吞掉后 `return true`。

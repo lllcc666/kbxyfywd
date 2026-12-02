@@ -11,8 +11,6 @@
 #include "window_messages.h"
 #include "packet_io.h"
 
-// 外部声明：执行 JavaScript 的函数（在 demo.cpp 中定义）
-
 // ============================================================================
 // 单例实现
 // ============================================================================
@@ -68,11 +66,7 @@ void UIBridge::ExecuteJS(const std::wstring& script) {
 // 封包列表批量投递
 // ============================================================================
 
-void UIBridge::QueuePacketEntry(PacketUiEntry entry) {
-    if (!m_hwnd) return;
-
-    // 在调用线程里先把本条拼成 JS 数组项：hex 可能有几 KB，
-    // 拼装成本属于产生封包的线程，不该挪到 UI 线程逐条做。
+std::wstring UIBridge::BuildPacketEntryLiteral(const PacketUiEntry& entry) {
     std::wstring item;
     item.reserve(entry.hex.size() + entry.label.size() + 48);
     item += L'[';
@@ -85,6 +79,14 @@ void UIBridge::QueuePacketEntry(PacketUiEntry entry) {
     item += L"','";
     item += EscapeJsonString(entry.label);
     item += L"'],";
+    return item;
+}
+
+void UIBridge::QueuePacketEntry(PacketUiEntry entry) {
+    if (!m_hwnd) return;
+
+    // 在产生封包的线程拼装，不把逐条序列化成本移到 UI 线程。
+    std::wstring item = BuildPacketEntryLiteral(entry);
 
     bool needPost = false;
     {

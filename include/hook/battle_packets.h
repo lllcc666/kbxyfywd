@@ -10,7 +10,14 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
+
+// 战斗策略与会话计数：与通用战斗入口一起声明，避免污染封包传输接口。
+extern std::atomic<bool> g_autoHeal;
+extern std::atomic<bool> g_blockBattle;
+extern std::atomic<bool> g_autoGoHome;
+extern std::atomic<int32_t> g_battleCounter;
 
 BOOL SendBattlePacket(uint32_t spiritId, uint32_t useId = 0,
                       uint8_t extraParam = 0, uint32_t forcedCounter = 0);

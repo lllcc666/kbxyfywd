@@ -22,7 +22,12 @@
 
 // 项目头文件
 #include "byte_reader.h"
-#include "wpe_hook.h"
+#include "window_messages.h"
+#include "hook_lifecycle.h"
+#include "packet_io.h"
+#include "packet_hijack.h"
+#include "activity_actions.h"
+#include "battle_packets.h"
 #include "wpe_hook_internal.h"
 #include "hook_shared.h"
 #include "managed_thread.h"
@@ -264,7 +269,7 @@ std::atomic<uint32_t> g_userId{0};  ///< 卡布号（从进入世界封包获取
 // 声明在 include/internal/hook_shared.h。
 std::atomic<SOCKET> g_LastGameSocket{0};
 
-// 注意：g_hWnd 在 demo.cpp 中定义，这里通过 wpe_hook.h 的 extern 声明使用
+// 注意：g_hWnd 在 demo.cpp 中定义，通过 app_host.h 的 extern 声明使用
 
 // 基础战斗开关 owner：回血、屏蔽战斗、自动回家和战斗校验标记统一由这一组维护。
 std::atomic<bool> g_autoHeal{true};   ///< 自动回血（默认开启，与设置页复选框的 checked 保持一致）
@@ -275,11 +280,6 @@ std::atomic<bool> g_autoHealArmed{true};
 std::atomic<bool> g_blockBattle{false};  ///< 屏蔽战斗
 std::atomic<bool> g_autoGoHome{false};   ///< 自动回家（玄塔）
 std::atomic<int32_t> g_battleCounter{0};  ///< 战斗counter（用于战斗校验）
-
-// 一键采集 owner：完成标志、自动模式和流程状态统一由这一组维护。
-std::atomic<bool> g_collectFinished{false};  ///< 采集完成标志
-std::atomic<bool> g_collectAutoMode{false};  ///< 一键采集模式
-std::atomic<int> g_collectStatus{0};  ///< 采集状态
 
 // 背包缓存 owner：位置映射和物品列表统一由这一组维护。
 std::map<uint32_t, uint32_t> g_itemPositionMap;
@@ -391,10 +391,6 @@ inline uint32_t ReadOpcode(const BYTE* pData) {
 }  // anonymous namespace
 
 // ============================================================================
-// 玄塔活动临界区（在匿名命名空间外）
-// ============================================================================
-
-// ============================================================================
 // 初始化与清理
 // ============================================================================
 
@@ -419,9 +415,15 @@ BOOL InitializeWpeHook() {
 
         // 初始化响应处理器（启动期单线程，内部走无锁版本）
         ResponseDispatcher::Instance().InitializeDefaultHandlers();
-    } catch (const std::exception&) {
+    } catch (const std::exception& error) {
+        OutputDebugStringA(error.what());
+        PacketParser::Cleanup();
+        CleanupTowerState();
         return FALSE;
     } catch (...) {
+        OutputDebugStringW(L"InitializeWpeHook: initialization failed\n");
+        PacketParser::Cleanup();
+        CleanupTowerState();
         return FALSE;
     }
 
@@ -580,24 +582,6 @@ static UIBridge::PacketUiEntry MakePacketUiEntry(const BYTE* pData, DWORD dwSize
     return entry;
 }
 
-// 拼成 JS 数组项：[序号, 是否发送(1/0), hex, 时间, 标签]。
-// 用定长数组而不是对象字面量：每包省下几十个字节的键名，2 万包就是几十 KB。
-static std::wstring BuildPacketEntryLiteral(const UIBridge::PacketUiEntry& entry) {
-    std::wstring item;
-    item.reserve(entry.hex.size() + entry.label.size() + 48);
-    item += L'[';
-    item += std::to_wstring(entry.index);
-    item += entry.bSend ? L",1," : L",0,";
-    item += L"'";
-    item += UIBridge::EscapeJsonString(entry.hex);
-    item += L"','";
-    item += UIBridge::EscapeJsonString(entry.time);
-    item += L"','";
-    item += UIBridge::EscapeJsonString(entry.label);
-    item += L"'],";
-    return item;
-}
-
 void SyncPacketsToUI() {
     if (!g_hWnd) {
         return;
@@ -626,7 +610,7 @@ void SyncPacketsToUI() {
     for (const auto& packet : packetsCopy) {
         if (packet.data.empty()) continue;
         // 序号取封包在原列表里的下标，尾部渲染下也仍从 1 连续计数。
-        items += BuildPacketEntryLiteral(MakePacketUiEntry(
+        items += UIBridge::BuildPacketEntryLiteral(MakePacketUiEntry(
             packet.data.data(), static_cast<DWORD>(packet.data.size()),
             packet.bSend ? TRUE : FALSE, packet.dwTime, packet.index + 1));
     }
@@ -924,52 +908,32 @@ namespace {
  * @brief 处理进入世界封包
  */
 void ProcessEnterWorldPacket(const GamePacket& gp) {
-    const auto& body = gp.body;
-    if (body.size() < 4) return;
-    
+    // AS3 LoginViewControl.onEnterWorldBack 只在 params==0 读取成功 DTO。
+    if (gp.params != 0) return;
+
     size_t offset = 0;
-    
-    // 跳过 timeleft, isNewHand, coin, x_coin (4 * 4 = 16字节)
-    offset += 16;
-    
-    // 跳过 UTF 字符串
-    if (offset + 2 <= body.size()) {
-        uint16_t strLen = static_cast<uint16_t>(body[offset]) | 
-                          (static_cast<uint16_t>(body[offset + 1]) << 8);
-        offset += 2 + strLen;
+    ByteReader reader(gp.body, offset);
+    // 只解析身份前缀，不猜 ShowDataParse 后续依赖客户端上下文的条件尾部。
+    // LoginViewControl.as:738-746：timeleft/isNewHand/coin/x_coin、bossrecord、
+    // 四项挑战记录；ShowDataParse.as:26-30：lastSceneId、userId、userName。
+    reader.Skip(4 * sizeof(int32_t));
+    const uint16_t recordLength = reader.U16();
+    reader.Skip(recordLength);  // U16 已经推进长度字段，这里只跳字符串内容。
+    reader.Skip(5 * sizeof(int32_t));  // 四项挑战记录 + lastSceneId
+    const uint32_t kabuId = reader.U32();
+    std::string nameUtf8;
+    if (!reader.ok() || !reader.ReadString(nameUtf8)) {
+        OutputDebugStringW(L"EnterWorld: truncated identity prefix; keeping previous session\n");
+        return;
     }
-    
-    // 跳过 5 个 int (20字节)
-    offset += 20;
-    
-    // 读取卡布号
-    if (offset + 4 > body.size()) return;
-    
-    uint32_t kabuId = static_cast<uint32_t>(body[offset]) |
-                      (static_cast<uint32_t>(body[offset + 1]) << 8) |
-                      (static_cast<uint32_t>(body[offset + 2]) << 16) |
-                      (static_cast<uint32_t>(body[offset + 3]) << 24);
-    offset += 4;
-    
+
+    const std::wstring kabuName = Utf8ToWide(nameUtf8);
+    const std::wstring newTitle = std::wstring(WpeHook::APP_WINDOW_TITLE_W) + L" - " +
+                                 std::to_wstring(kabuId) + L" " + kabuName;
+    // ID/名字都完整且标题构造成功后才能发布新会话，坏包不能半更新。
     g_userId = kabuId;
     ResetEightTrigramsSessionState();
-    
     g_battleCounter = 1;
-    // 读取卡布名
-    if (offset + 2 > body.size()) return;
-    
-    uint16_t nameLen = static_cast<uint16_t>(body[offset]) | 
-                       (static_cast<uint16_t>(body[offset + 1]) << 8);
-    offset += 2;
-    
-    if (offset + nameLen > body.size()) return;
-    
-    std::string nameUtf8(reinterpret_cast<const char*>(&body[offset]), nameLen);
-    std::wstring kabuName = Utf8ToWide(nameUtf8);
-    
-    // 更新窗口标题
-    std::wstring newTitle = std::wstring(WpeHook::APP_WINDOW_TITLE_W) + L" - " + 
-                           std::to_wstring(kabuId) + L" " + kabuName;
     SetWindowTextW(g_hWnd, newTitle.c_str());
 }
 
@@ -1035,19 +999,25 @@ static void ReceiveDispatchWorkerProc() {
     }
 }
 
-static void StartReceiveDispatchWorker() {
+static bool StartReceiveDispatchWorker() {
     std::lock_guard<std::mutex> lock(g_receiveDispatchMutex);
-    if (!g_receiveDispatchAccepting.load() || g_receiveDispatchStarted) {
-        return;
-    }
+    if (!g_receiveDispatchAccepting.load()) return false;
+    if (g_receiveDispatchStarted) return !g_receiveDispatchStop;
 
     g_receiveDispatchStop = false;
     try {
         g_receiveDispatchWorker = std::thread(ReceiveDispatchWorkerProc);
         g_receiveDispatchStarted = true;
+        return true;
+    } catch (const std::exception& error) {
+        OutputDebugStringA("ReceiveDispatch: cannot create worker; hooks will remain disabled: ");
+        OutputDebugStringA(error.what());
+        OutputDebugStringA("\n");
     } catch (...) {
-        g_receiveDispatchStarted = false;
+        OutputDebugStringW(L"ReceiveDispatch: cannot create worker; hooks will remain disabled\n");
     }
+    g_receiveDispatchStarted = false;
+    return false;
 }
 
 static void StopReceiveDispatchWorker() {
@@ -1079,13 +1049,20 @@ void DispatchReceivedGamePacketsAsync(const std::vector<GamePacket>& gamePackets
     // Notify while still in the recv hook.  The business worker may be busy
     // in another handler, but protocol waiters must not wait behind it.
     for (const auto& gp : gamePackets) {
+        if (gp.opcode == Opcode::ENTER_SCENE_BACK) {
+            // 已完整解帧才发布轻量控制信号；owner 只置标记，不发包/等待。
+            // 不能排在串行业务 worker 后，否则等待进图的 handler 会卡住自己。
+            OnTowerSceneEntered();
+            OnTaskZoneSceneEntered();
+        }
         ResponseWaiter::NotifyResponse(gp.opcode, gp.params);
     }
-
-    StartReceiveDispatchWorker();
     {
         std::lock_guard<std::mutex> lock(g_receiveDispatchMutex);
-        if (!g_receiveDispatchAccepting.load() || !g_receiveDispatchStarted) {
+        if (!g_receiveDispatchAccepting.load()) return;
+        if (!g_receiveDispatchStarted) {
+            // 初始化必须先创建 worker 再启用 hook；绝不在 recv 上同步跑业务。
+            OutputDebugStringW(L"ReceiveDispatch: worker unavailable; business batch not queued\n");
             return;
         }
 
@@ -1302,21 +1279,7 @@ int WINAPI HookedRecv(SOCKET s, char* buf, int len, int flags) {
     // 第四步：处理解析后的封包（通知等待器、战斗处理等）
     // ========================================================================
     
-    // 额外的 ENTER_SCENE_BACK 检测（即使 ParsePackets 失败也检测）
-    if (dwSize >= PacketProtocol::HEADER_SIZE) {
-        uint32_t opcode = pData[4] | (pData[5] << 8) | (pData[6] << 16) | (pData[7] << 24);
-        uint16_t magic = pData[0] | (pData[1] << 8);
-        
-        // 直接检测 ENTER_SCENE_BACK 响应
-        if (opcode == Opcode::ENTER_SCENE_BACK && 
-            (magic == PacketProtocol::MAGIC_NORMAL || magic == PacketProtocol::MAGIC_COMPRESSED)) {
-            // 玄塔不看这个标记，但 g_towerMapLeft 要在这里清掉（回图即代表已经离过场）
-            g_towerMapLeft.store(false);
-            g_taskZoneMapEntered = true;
-        }
-    }
-    
-
+    // 进图控制信号与 waiter 一起由完整 gamePackets 通知，不能按裸 recv 头猜测。
     if (hasValidPackets) {
         DispatchReceivedGamePacketsAsync(gamePackets);
     }
@@ -1364,6 +1327,7 @@ int WINAPI HookedRecv(SOCKET s, char* buf, int len, int flags) {
 // ============================================================================
 
 BOOL InitializeHooks() {
+    if (!g_bInitialized) return FALSE;
     // 初始化 ResponseWaiter
     ResponseWaiter::Initialize();
 
@@ -1401,12 +1365,27 @@ BOOL InitializeHooks() {
         return FALSE;
     }
 
+    // 在启用 detour 前预启动：线程创建失败时向调用方报错，让原游戏网络照常运行，
+    // 而不是等首个 recv 才发现没有业务消费者，更不能同步回退造成重入死锁。
     g_receiveDispatchAccepting.store(true);
+    if (!StartReceiveDispatchWorker()) {
+        g_receiveDispatchAccepting.store(false);
+        g_pfnMH_Uninitialize();
+        OriginalSend = nullptr;
+        OriginalRecv = nullptr;
+        UnloadMinHookFromMemory();
+        ResponseWaiter::Cleanup();
+        return FALSE;
+    }
     status = g_pfnMH_EnableHook(MH_ALL_HOOKS);
     if (status != MH_OK) {
         g_receiveDispatchAccepting.store(false);
+        StopReceiveDispatchWorker();
         g_pfnMH_Uninitialize();
+        OriginalSend = nullptr;
+        OriginalRecv = nullptr;
         UnloadMinHookFromMemory();
+        ResponseWaiter::Cleanup();
         return FALSE;
     }
     
@@ -1629,9 +1608,8 @@ void ResponseDispatcher::InitializeDefaultHandlers() {
     };
     const ResponseHandler enterScene = [](const GamePacket&) {
         SetDanceMapEntered(true);
-        g_towerMapLeft.store(false);
+        // 玄塔/任务区轻量进图通知已在 recv 完整解帧后交给各 owner，不能延后重复发布。
         g_heavenFuruiEnteredMap = true;
-        g_taskZoneMapEntered = true;
         g_storyTaskMapEntered = true;
         g_storyTaskMapEnterSession = g_storyTaskSession.load();
     };
@@ -1690,14 +1668,15 @@ void ResponseDispatcher::InitializeDefaultHandlers() {
 
     registerParams(Opcode::HORSE_COMPETITION_BACK, Opcode::HORSE_COMPETITION_ACT_ID, ProcessHorseCompetitionResponse);
 
-    // 最新活动（周活动小游戏）：按当前 UI 壳中的活动 ID 路由到统一处理器。
+    // 最新活动：统一流程与只读次数查询共用同一响应族。
     registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_APPLE, ProcessLatestActivityResponse);
     registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_FRUIT, ProcessLatestActivityResponse);
     registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_KING_BACK, ProcessLatestActivityResponse);
-    registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_PUMPKINS_PK, ProcessLatestActivityResponse);
     registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_QIAO, ProcessLatestActivityResponse);
     registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_ADVENTURE, ProcessLatestActivityResponse);
     registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_ICE, ProcessLatestActivityResponse);
+    registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_DRAGON_CONFERENCE, ProcessLatestActivityResponse);
+    registerParams(Opcode::ACTIVITY_QUERY_BACK, LatestAct::ACT_RESIST_INVASION, ProcessLatestActivityResponse);
 
     registerParams(Opcode::HEAVEN_FURUI_BACK, HeavenFurui::ACTIVITY_ID, ProcessHeavenFuruiResponse);
     registerParams(Opcode::ACTIVITY_QUERY_BACK, HeavenFurui::ACTIVITY_ID, ProcessHeavenFuruiResponse);
@@ -1758,6 +1737,8 @@ static BOOL SendPacketImpl(
     bool matchExpectedParams,
     bool singleAttempt,
     bool cleanup) {
+    // hook 启动失败时 trampoline 已回滚；只允许就绪期间的业务发送。
+    if (!g_bInitialized || !g_receiveDispatchAccepting.load()) return FALSE;
     SOCKET targetSocket = (s != 0) ? s : g_LastGameSocket;
     if (targetSocket == 0) {
         return FALSE;

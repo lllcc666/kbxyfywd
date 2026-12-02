@@ -15,7 +15,8 @@
 #include "packet_protocol.h"
 #include "task_zone_internal.h"
 #include "ui_bridge.h"
-#include "wpe_hook.h"
+#include "scene_protocol.h"
+#include "packet_io.h"
 
 // 活动总线实现。两条总线的报文形状见 activity_bus.h 的注释。
 
@@ -71,7 +72,7 @@ void ReportActivityResult(const wchar_t* name, const SendCounter& counter) {
     std::wstring script = L"if (window.updateDailyTaskStatus) { window.updateDailyTaskStatus(\"";
     script += UIBridge::EscapeJsonString(buf);
     script += L"\", false); }";
-    PostScriptToUI(script);
+    UIBridge::Instance().ExecuteJS(script);
 }
 
 // 无论从哪条 return / break 出去，都先把护栏复位、再把结果报到界面。

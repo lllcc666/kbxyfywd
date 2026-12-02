@@ -21,7 +21,10 @@
 #include "latest_activities.h"
 #include "little_game.h"
 #include "shuangtai.h"
-#include "wpe_hook.h"
+#include "hook_lifecycle.h"
+#include "packet_io.h"
+#include "packet_hijack.h"
+#include "activity_actions.h"
 #include "spirit_collect.h"
 #include "app_host.h"
 #include "utils.h"
@@ -190,18 +193,6 @@ std::wstring GetJsonValue(const std::wstring& msg, const std::wstring& key) {
     return ExtractTopLevelJsonValue(msg, key, value, wasString) ? value : L"";
 }
 
-std::wstring TrimWhitespace(std::wstring value) {
-    const size_t start = value.find_first_not_of(L" \t\r\n");
-    if (start == std::wstring::npos) {
-        return L"";
-    }
-
-    const size_t end = value.find_last_not_of(L" \t\r\n");
-    value.erase(end + 1);
-    value.erase(0, start);
-    return value;
-}
-
 std::wstring GetTrimmedJsonValue(const std::wstring& msg, const std::wstring& key) {
     return TrimWhitespace(GetJsonValue(msg, key));
 }
@@ -257,7 +248,7 @@ void ClearPacketListView() {
     AppHost::ExecuteScript(clearScript);
 }
 
-void ParseIndicesArray(const std::wstring& msg, std::vector<DWORD>& indices);
+void ParsePacketIndexArray(const std::wstring& msg, std::vector<DWORD>& indices);
 void ParseUInt32Array(const std::wstring& msg, const std::wstring& key, std::vector<uint32_t>& values);
 
 void LaunchBackgroundTask(const wchar_t* name, std::function<void()> task) {
@@ -301,7 +292,7 @@ void HandlePacketWindowVisibilityChanged(const std::wstring& msg) {
 
 void HandleDeleteSelectedPacketsCommand(const std::wstring& msg) {
     std::vector<DWORD> indices;
-    ParseIndicesArray(msg, indices);
+    ParsePacketIndexArray(msg, indices);
     if (!indices.empty()) {
         DeleteSelectedPackets(indices);
     }
@@ -309,14 +300,9 @@ void HandleDeleteSelectedPacketsCommand(const std::wstring& msg) {
     SyncPacketsToUI();
 }
 
-template <typename ActionFunc>
-void HandleActionCommand(ActionFunc action);
-
 void HandleSetSpeedCommand(const std::wstring& msg) {
     const float speed = static_cast<float>(_wtof(GetTrimmedJsonValue(msg, L"speed").c_str()));
-    HandleActionCommand([speed]() {
-        AppHost::ApplySpeedhack(speed);
-    });
+    AppHost::ApplySpeedhack(speed);
 }
 
 template <typename BoolTarget>
@@ -350,11 +336,6 @@ void HandleActionWithTextCommand(ActionFunc action, const wchar_t* text) {
     if (text) {
         SetHelperText(text);
     }
-}
-
-template <typename ActionFunc>
-void HandleActionCommand(ActionFunc action) {
-    action();
 }
 
 // 道具操作（购买/使用）后刷新背包与界面数量。
@@ -392,17 +373,15 @@ void HandleSetAutoGoHomeEnabledCommand(const std::wstring& msg) {
 }
 
 void HandleQueryLingyuCommand() {
-    HandleActionCommand(SendQueryLingyuPacket);
+    SendQueryLingyuPacket();
 }
 
 void HandleQueryMonstersCommand() {
-    HandleActionCommand(SendQueryMonsterPacket);
+    SendQueryMonsterPacket();
 }
 
 void HandleRefreshPackItemsCommand() {
-    HandleActionCommand([]() {
-        if (!SendReqPackageDataPacket()) SetHelperText(L"背包刷新请求发送失败，保留上次数据");
-    });
+    if (!SendReqPackageDataPacket()) SetHelperText(L"背包刷新请求发送失败，保留上次数据");
 }
 
 // 刷新「最新活动」剩余次数：QueryActivityCountsAsync 内部已异步执行，直接调用
@@ -411,7 +390,7 @@ void HandleRefreshActivityCountsCommand() {
 }
 
 void HandleBuyDiceCommand() {
-    HandleActionCommand(SendBuyDicePacket);
+    SendBuyDicePacket();
 }
 
 void HandleBuyDice18Command() {
@@ -421,64 +400,52 @@ void HandleBuyDice18Command() {
 }
 
 void HandleClearPacketListCommand() {
-    HandleActionCommand(ClearPacketList);
+    ClearPacketList();
 }
 
 void HandleStartInterceptCommand() {
-    HandleActionCommand(StartIntercept);
+    StartIntercept();
 }
 
 void HandleStopInterceptCommand() {
-    HandleActionCommand(StopIntercept);
+    StopIntercept();
 }
 
 void HandleSetInterceptTypeCommand(const std::wstring& msg) {
     const bool send = GetJsonBoolValue(msg, L"send");
     const bool recv = GetJsonBoolValue(msg, L"recv");
-    HandleActionCommand([send, recv]() {
-        SetInterceptType(send, recv);
-    });
+    SetInterceptType(send, recv);
 }
 
 void HandleStartDailyTasksCommand(const std::wstring& msg) {
     const DWORD flags = GetJsonUInt32Value(msg, L"flags");
-    HandleActionCommand([flags]() {
-        StartDailyTasksAsync(flags);
-    });
+    StartDailyTasksAsync(flags);
 }
 
 // 障碍赛跑（Act810）：走新活动总线 1185429，扫荡路径不吃跑酷玩法。
 void HandleStartRunCompetitionCommand(const std::wstring& msg) {
     const int sweepTimes = static_cast<int>(GetJsonUInt32Value(msg, L"times"));
-    HandleActionCommand([sweepTimes]() {
-        StartRunCompetitionAsync(sweepTimes);
-    });
+    StartRunCompetitionAsync(sweepTimes);
 }
 
 // 金平府祈愿（activityId 688）：start → finish 往返。
 void HandleStartJinpingfuWishCommand(const std::wstring& msg) {
     const int rounds = static_cast<int>(GetJsonUInt32Value(msg, L"times"));
     const int holdMs = static_cast<int>(GetJsonUInt32Value(msg, L"hold_ms"));
-    HandleActionCommand([rounds, holdMs]() {
-        StartJinpingfuWishAsync(rounds, holdMs);
-    });
+    StartJinpingfuWishAsync(rounds, holdMs);
 }
 
 // 知识小天地（gameType 10003）：小游戏总线开局挂机再结算。
 void HandleStartKnowledgeGardenCommand(const std::wstring& msg) {
     const int rounds = static_cast<int>(GetJsonUInt32Value(msg, L"times"));
     const int holdMs = static_cast<int>(GetJsonUInt32Value(msg, L"hold_ms"));
-    HandleActionCommand([rounds, holdMs]() {
-        StartKnowledgeGardenAsync(rounds, holdMs);
-    });
+    StartKnowledgeGardenAsync(rounds, holdMs);
 }
 
 // 五子棋大作战（activityId 22003 / 场景 1010 / NPC 18004）。
 void HandleStartGomokuCommand(const std::wstring& msg) {
     const int rounds = static_cast<int>(GetJsonUInt32Value(msg, L"times"));
-    HandleActionCommand([rounds]() {
-        StartGomokuAsync(rounds);
-    });
+    StartGomokuAsync(rounds);
 }
 
 void HandleStopTaskZoneCommand() {
@@ -486,7 +453,7 @@ void HandleStopTaskZoneCommand() {
 }
 
 void HandleStartTaskZoneCommand() {
-    HandleActionCommand(StartEightTrigramsTaskAsync);
+    StartEightTrigramsTaskAsync();
 }
 
 void HandleQueryHuangchengWeijiTaskProgressCommand(const std::wstring& msg) {
@@ -505,11 +472,7 @@ void HandleStartHuangchengWeijiTaskCommand(const std::wstring& msg) {
     std::vector<uint32_t> subtaskIds;
     ParseUInt32Array(msg, L"subtask_ids", subtaskIds);
     if (subtaskIds.empty()) {
-        std::vector<DWORD> legacyIndices;
-        ParseIndicesArray(msg, legacyIndices);
-        for (DWORD index : legacyIndices) {
-            subtaskIds.push_back(static_cast<uint32_t>(index));
-        }
+        ParseUInt32Array(msg, L"indices", subtaskIds);
     }
 
     HandleBoolResultCommand(
@@ -525,7 +488,7 @@ void HandleStopHuangchengWeijiTaskCommand() {
 }
 
 void HandleQueryShuangTaiMonstersCommand() {
-    HandleActionCommand(QueryShuangTaiMonsters);
+    QueryShuangTaiMonsters();
 }
 
 void HandleStartShuangTaiCommand(const std::wstring& msg) {
@@ -554,7 +517,7 @@ void HandleCancelBattlesixMatchCommand() {
 }
 
 void HandleStopHorseCompetitionCommand() {
-    HandleActionCommand(RequestStopHorseCompetition);
+    RequestStopHorseCompetition();
 }
 
 void HandleStartHeavenFuruiCommand(const std::wstring& msg) {
@@ -578,7 +541,7 @@ void HandleStopHeavenFuruiCommand() {
 }
 
 void HandleClearHijackRulesCommand() {
-    HandleActionCommand(ClearHijackRules);
+    ClearHijackRules();
 }
 
 void HandleSavePacketListCommand() {
@@ -683,30 +646,20 @@ void HandleStopDungeonJumpCommand() {
     UpdateDungeonJumpStatus(StopDungeonJump() ? L"副本跳层：已停止" : L"副本跳层：仍在收尾，请稍后再确认");
 }
 
-void HandleHorseCompetitionProgressCommand(const std::wstring& progress) {
+void HandleHorseCompetitionProgressCommand(HorseProgressPhase phase, const std::wstring& progress) {
     SetHelperText(std::wstring(L"坐骑大赛：") + progress);
 
-    // 面板上的「状态: 就绪」此前是死的：C++ 只往左下角 helper 写文字，
-    // #horse-competition-status 从来没人更新。把同一句进度也推到面板上，
-    // 顺手标记 running/waiting 用于配色（见 ui.html 的 updateHorseCompetitionStatus）。
-    std::wstring escaped;
-    escaped.reserve(progress.size() + 8);
-    for (const wchar_t ch : progress) {
-        if (ch == L'\'' || ch == L'\\') {
-            escaped.push_back(L'\\');
-        }
-        if (ch == L'\n' || ch == L'\r') {
-            escaped.push_back(L' ');
-            continue;
-        }
-        escaped.push_back(ch);
+    const wchar_t* phaseName = L"idle";
+    switch (phase) {
+    case HorseProgressPhase::Running: phaseName = L"running"; break;
+    case HorseProgressPhase::Idle: phaseName = L"idle"; break;
+    case HorseProgressPhase::Waiting: phaseName = L"waiting"; break;
+    case HorseProgressPhase::Stopping: phaseName = L"stopping"; break;
+    case HorseProgressPhase::Failed: phaseName = L"failed"; break;
     }
-    const bool running = progress.find(L"失败") == std::wstring::npos &&
-                         progress.find(L"未") == std::wstring::npos &&
-                         progress.find(L"停止") == std::wstring::npos &&
-                         progress.find(L"完成") == std::wstring::npos;
-    PostScriptToUI(L"if(window.updateHorseCompetitionStatus) { window.updateHorseCompetitionStatus('" +
-                   escaped + L"', '" + (running ? L"running" : L"idle") + L"'); }");
+    UIBridge::Instance().ExecuteJS(
+        L"if(window.updateHorseCompetitionStatus) { window.updateHorseCompetitionStatus('" +
+        UIBridge::EscapeJsonString(progress) + L"', '" + phaseName + L"'); }");
 }
 
 void HandleOneKeyHorseCompetitionWorker() {
@@ -940,21 +893,19 @@ void CopyLoginKeyToClipboard() {
 }
 
 void HandleWindowDragCommand() {
-    HandleActionCommand(AppHost::BeginWindowDrag);
+    AppHost::BeginWindowDrag();
 }
 
 void HandleWindowMinimizeCommand() {
-    HandleActionCommand(AppHost::MinimizeMainWindow);
+    AppHost::MinimizeMainWindow();
 }
 
 void HandleWindowCloseCommand() {
-    HandleActionCommand(AppHost::CloseMainWindow);
+    AppHost::CloseMainWindow();
 }
 
 void HandleSetBrowserWindowVisibleCommand(bool visible) {
-    HandleActionCommand([visible]() {
-        AppHost::ShowBrowserWindow(visible);
-    });
+    AppHost::ShowBrowserWindow(visible);
 }
 
 void HandleHideBrowserWindowCommand() {
@@ -968,40 +919,34 @@ void HandleShowBrowserWindowCommand() {
 void HandleOpenUrlCommand(const std::wstring& msg) {
     std::wstring url = GetJsonValue(msg, L"url");
     if (!url.empty()) {
-        HandleActionCommand([url]() {
-            ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        });
+        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 }
 
 void HandleRefreshGameCommand() {
-    HandleActionCommand([]() {
-        AppHost::NavigateBrowser(AppHost::kLoginUrl);
-    });
+    AppHost::NavigateBrowser(AppHost::kLoginUrl);
 }
 
 void HandleRefreshNoLoginCommand() {
-    HandleActionCommand(AppHost::RefreshBrowser);
+    AppHost::RefreshBrowser();
 }
 
 void HandleMuteGameCommand() {
-    HandleActionCommand(AppHost::ToggleProgramVolume);
+    AppHost::ToggleProgramVolume();
 }
 
 void HandleClearIeCacheCommand() {
-    HandleActionCommand(AppHost::ClearIECache);
+    AppHost::ClearIECache();
 }
 
 void HandleCopyLoginKeyCommand() {
-    HandleActionCommand(CopyLoginKeyToClipboard);
+    CopyLoginKeyToClipboard();
 }
 
 void HandleKeyLoginCommand(const std::wstring& msg) {
     const std::wstring key = GetJsonValue(msg, L"key");
     if (!key.empty()) {
-        HandleActionCommand([key]() {
-            AppHost::NavigateBrowser(BuildLoginUrl(key));
-        });
+        AppHost::NavigateBrowser(BuildLoginUrl(key));
     }
 }
 
@@ -1040,7 +985,7 @@ void ParseUInt32Array(const std::wstring& msg, const std::wstring& key, std::vec
     }
 }
 
-void ParseIndicesArray(const std::wstring& msg, std::vector<DWORD>& indices) {
+void ParsePacketIndexArray(const std::wstring& msg, std::vector<DWORD>& indices) {
     std::vector<uint32_t> values;
     ParseUInt32Array(msg, L"indices", values);
     for (uint32_t value : values) {

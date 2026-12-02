@@ -41,6 +41,8 @@ struct EightTrigramsTaskData {
 extern std::atomic<bool> g_taskZoneRunning;
 extern std::atomic<unsigned long long> g_taskZoneSession;
 extern std::atomic<bool> g_taskZoneMapEntered;
+// 协议层只通知事件，不直接改写活动内部等待标记。
+void OnTaskZoneSceneEntered();
 extern std::atomic<uint32_t> g_taskZoneProgressTaskId;
 extern std::atomic<int> g_eightTrigramsResumeStepIndex;
 

@@ -9,7 +9,9 @@
 
 #include "byte_reader.h"
 #include "hook_shared.h"
+#include "hook_lifecycle.h"
 #include "packet_builder.h"
+#include "scene_protocol.h"
 #include "ui_bridge.h"
 #include "wpe_hook_internal.h"
 
@@ -59,20 +61,6 @@ static void SetDanceFailure(int reason) {
 
 // ============ 跳舞大赛功能实现 ============
 
-// 进入地图（用于跳舞大赛）
-// 封包格式: 44 53 00 00 39 12 12 00 [mapId:4字节] (12字节)
-// Opcode: 1184313 (0x121239) 小端序 = 39 12 12 00
-// Params: mapId 小端序写入
-// 响应 Opcode: 1315395 = OP_CLIENT_REQ_ENTER_SCENE.back
-BOOL SendEnterScenePacket(int mapId, uint32_t expectedOpcode, DWORD timeoutMs) {
-    auto packet = PacketBuilder()
-        .SetOpcode(Opcode::ENTER_SCENE_SEND)
-        .SetParams(static_cast<uint32_t>(mapId))
-        .Build();
-
-    return SendPacket(0, packet.data(), static_cast<DWORD>(packet.size()), expectedOpcode, timeoutMs);
-}
-
 // ============ 跳舞大赛封包发送函数 ============
 
 // 跳舞大赛 - 发送跳舞活动操作封包
@@ -82,7 +70,7 @@ BOOL SendEnterScenePacket(int mapId, uint32_t expectedOpcode, DWORD timeoutMs) {
 // params=4: 游戏过程, Body=[serverTime, processid, count, ...states]
 // params=5: 结束游戏, Body=null
 // params=6: 提交分数, Body=[7, serverScore]
-BOOL SendDanceActivityPacketEx(int params, const std::vector<int32_t>& bodyValues) {
+static BOOL SendDanceActivityPacketEx(int params, const std::vector<int32_t>& bodyValues) {
     auto packet = PacketBuilder()
         .SetOpcode(Opcode::DANCE_ACTIVITY_SEND)
         .SetParams(static_cast<uint32_t>(params))
@@ -101,7 +89,7 @@ BOOL SendDanceActivityPacketEx(int params, const std::vector<int32_t>& bodyValue
 // 小端序字节: 28 1E 12 00
 // params=1: 进入活动, Body=[2]
 // params=2: 退出活动, Body=[0xFFFFFFFF, userId]
-BOOL SendDanceStagePacketEx(int params, const std::vector<int32_t>& bodyValues) {
+static BOOL SendDanceStagePacketEx(int params, const std::vector<int32_t>& bodyValues) {
     auto packet = PacketBuilder()
         .SetOpcode(Opcode::DANCE_STAGE_SEND)
         .SetParams(static_cast<uint32_t>(params))
@@ -114,12 +102,12 @@ BOOL SendDanceStagePacketEx(int params, const std::vector<int32_t>& bodyValues) 
 // 跳舞大赛 - 进入活动（发送进入封包）
 // 封包: 44 53 04 00 28 1E 12 00 01 00 00 00 02 00 00 00
 // Opcode: 1184808, Params=1, Body=[2]
-BOOL SendDanceEnterPacket() {
+static BOOL SendDanceEnterPacket() {
     return SendDanceStagePacketEx(1, {2});
 }
 
 // 跳舞大赛 - 开始游戏
-BOOL SendDanceStartPacket() {
+static BOOL SendDanceStartPacket() {
     int difficulty;
     {
         std::lock_guard<std::mutex> lock(g_danceMutex);
@@ -133,7 +121,7 @@ BOOL SendDanceStartPacket() {
 // 封包格式: 44 53 20 00 2F 1E 12 00 04 00 00 00 [时间戳][跳舞计数] 05 00 00 00 02 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 02 00 00 00 02 00 00 00
 // Body: [serverTime, danceCounter, 5, 2, 2, 0, 0, 2, 2]
 // state=2 表示 Great (150分)
-BOOL SendDanceProcessPacketEx(int serverTime, int danceCounter) {
+static BOOL SendDanceProcessPacketEx(int serverTime, int danceCounter) {
     std::vector<int32_t> body;
     body.push_back(serverTime);        // serverTime (使用当前时间戳)
     body.push_back(danceCounter);      // 跳舞计数
@@ -151,21 +139,21 @@ BOOL SendDanceProcessPacketEx(int serverTime, int danceCounter) {
 // 跳舞大赛 - 结束游戏
 // 封包: 44 53 00 00 2F 1E 12 00 05 00 00 00
 // Opcode: 1185839, Params=5
-BOOL SendDanceEndPacketEx() {
+static BOOL SendDanceEndPacketEx() {
     return SendDanceActivityPacketEx(5, {});
 }
 
 // 跳舞大赛 - 退出活动
 // 封包: 44 53 08 00 28 1E 12 00 02 00 00 00 FF FF FF FF [userId]
 // Opcode: 1184808, Params=2, Body=[0xFFFFFFFF, userId]
-BOOL SendDanceExitPacketEx() {
+static BOOL SendDanceExitPacketEx() {
     return SendDanceStagePacketEx(2, {static_cast<int32_t>(0xFFFFFFFF), static_cast<int32_t>(g_userId)});
 }
 
 // 跳舞大赛 - 提交分数
 // 封包: 44 53 08 00 2F 1E 12 00 06 00 00 00 07 00 00 00 [serverScore]
 // Opcode: 1185839, Params=6, Body=[7, serverScore]
-BOOL SendDanceSubmitScorePacket(int serverScore) {
+static BOOL SendDanceSubmitScorePacket(int serverScore) {
     return SendDanceActivityPacketEx(6, {7, serverScore});
 }
 

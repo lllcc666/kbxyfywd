@@ -25,32 +25,49 @@ jobs:
       - name: Check both embedding generators
         shell: pwsh
         run: |
-          $output = Join-Path $env:RUNNER_TEMP 'embed checks'
-          New-Item -ItemType Directory -Path $output -Force | Out-Null
-          $htmlHeader = Join-Path $output 'ui_html.h'
-          $dllHeader = Join-Path $output 'webview2loader_data.h'
-          $loader = Join-Path $env:VCPKG_ROOT 'installed/x64-windows/bin/WebView2Loader.dll'
-          python scripts/embed_html.py resources/ui.html $htmlHeader
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Select-String -Path $htmlHeader -SimpleMatch -Quiet 'g_html_content')) {
-            throw 'embed_html.py did not generate g_html_content'
-          }
-          python scripts/embed_dll.py $loader $dllHeader
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Select-String -Path $dllHeader -SimpleMatch -Quiet 'g_WebView2LoaderData')) {
-            throw 'embed_dll.py did not generate g_WebView2LoaderData'
+          $output = Join-Path $env:RUNNER_TEMP ('embed-checks-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $output | Out-Null
+          try {
+            $htmlHeader = Join-Path $output 'ui_html.h'
+            $dllHeader = Join-Path $output 'webview2loader_data.h'
+            $loader = Join-Path $env:VCPKG_ROOT 'installed/x64-windows/bin/WebView2Loader.dll'
+            python scripts/embed_html.py resources/ui.html $htmlHeader
+            if ($LASTEXITCODE -ne 0) { throw 'HTML embedding failed' }
+            if (-not (Select-String -Path $htmlHeader -SimpleMatch -Quiet 'g_html_content')) {
+              throw 'embed_html.py did not generate g_html_content'
+            }
+            python scripts/embed_dll.py $loader $dllHeader
+            if ($LASTEXITCODE -ne 0) { throw 'DLL embedding failed' }
+            if (-not (Select-String -Path $dllHeader -SimpleMatch -Quiet 'g_WebView2LoaderData')) {
+              throw 'embed_dll.py did not generate g_WebView2LoaderData'
+            }
+          } finally {
+            Remove-Item -LiteralPath $output -Recurse -Force
           }
       - name: Check embedded UI JavaScript syntax
         shell: pwsh
         run: |
+          $assets = @(Get-ChildItem resources/ui -Recurse -File -Filter '*.js')
+          if ($assets.Count -eq 0) { throw 'No UI JavaScript assets found' }
+          foreach ($asset in $assets) {
+            node --check $asset.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Invalid JavaScript: $($asset.FullName)" }
+          }
           $html = Get-Content resources/ui.html -Raw
           $scripts = [regex]::Matches($html, '(?is)<script\b[^>]*>(.*?)</script>')
-          if ($scripts.Count -eq 0) { throw 'No inline scripts in resources/ui.html' }
-          for ($i = 0; $i -lt $scripts.Count; $i++) {
-            $checkPath = Join-Path $env:RUNNER_TEMP "ui_check_$i.js"
-            $scripts[$i].Groups[1].Value | Set-Content $checkPath -Encoding utf8
-            node --check $checkPath
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($scripts.Count -eq 0) { throw 'No scripts in resources/ui.html' }
+          $output = Join-Path $env:RUNNER_TEMP ('ui-checks-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $output | Out-Null
+          try {
+            for ($i = 0; $i -lt $scripts.Count; $i++) {
+              if ([string]::IsNullOrWhiteSpace($scripts[$i].Groups[1].Value)) { continue }
+              $checkPath = Join-Path $output "ui_check_$i.js"
+              $scripts[$i].Groups[1].Value | Set-Content $checkPath -Encoding utf8
+              node --check $checkPath
+              if ($LASTEXITCODE -ne 0) { throw "Invalid inline JavaScript block: $i" }
+            }
+          } finally {
+            Remove-Item -LiteralPath $output -Recurse -Force
           }
       - name: Configure
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64

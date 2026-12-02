@@ -13,7 +13,8 @@
 #include "packet_parser.h"
 #include "packet_protocol.h"
 #include "ui_bridge.h"
-#include "wpe_hook.h"
+#include "activity_actions.h"
+#include "packet_io.h"
 #include "wpe_hook_internal.h"
 
 // ============================================================================

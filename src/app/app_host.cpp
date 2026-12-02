@@ -1,5 +1,4 @@
 #include "app_host.h"
-#include "packet_io.h"
 
 #include <windows.h>
 #include <exdisp.h>

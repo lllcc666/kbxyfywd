@@ -8,7 +8,10 @@
 
 #include "packet_types.h"
 
-using HorseProgressCallback = void (*)(const std::wstring&);
+// Explicit lifecycle state; presentation text must not be used to infer progress.
+enum class HorseProgressPhase { Running, Idle, Waiting, Stopping, Failed };
+
+using HorseProgressCallback = void (*)(HorseProgressPhase phase, const std::wstring& message);
 
 BOOL SendHorseCompetitionPacket(
     const std::string& operation,

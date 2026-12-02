@@ -6,10 +6,11 @@
 #include <vector>
 
 #include "packet_types.h"
-#include "wpe_hook.h"
+#include "packet_io.h"
+#include "packet_hijack.h"
 #include "utils.h"
 
-// 跨模块共享的封包/劫持/玄塔/跳舞状态（定义在各活动模块，hook 核心要用）。
+// hook 核心与活动模块共享的封包/劫持状态。
 extern std::vector<PACKET> g_PacketList;
 extern CriticalSectionScope g_packetListCS;
 extern std::vector<HijackRule> g_HijackRules;
@@ -17,11 +18,9 @@ extern CriticalSectionScope g_hijackRulesCS;
 extern std::atomic<bool> g_bStopAutoSend;
 extern std::atomic<bool> g_blockOpcodeSend;
 extern std::atomic<bool> g_bHijackEnabled;
-extern CRITICAL_SECTION g_towerCS;
 
-// 玄塔"已离开场景"标记：收包线程等 EXIT_WORLD 回包时置位，进场景回包时清零。
-// 一键玄塔用它确认回家成功，不再靠固定 Sleep 盲等。
-extern std::atomic<bool> g_towerMapLeft;
+// 进场景后清理玄塔的退场确认；状态及 EXIT_WORLD 等待窗口均归 tower.cpp 管理。
+void OnTowerSceneEntered();
 
 // 怪物列表（g_monsterData）由收包线程整体重建、活动线程读取。
 // 统一走快照：拿到的是一份完整拷贝，不会读到正在被改的 vector。
@@ -40,7 +39,6 @@ void SetDanceMapEntered(bool entered);
 struct DeepDigState {
     std::atomic<int> sessionId{0};             ///< 开局回包带回的会话ID
     std::atomic<int> remainingCount{0};        ///< open_ui 查询到的剩余次数
-    std::atomic<int> completedCount{0};        ///< 已完成局数
     std::atomic<bool> waitingResponse{false};  ///< 等待开局回包
     std::atomic<bool> waitingQuery{false};     ///< 等待次数查询回包
 };

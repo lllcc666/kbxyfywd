@@ -1,4 +1,6 @@
-#include "wpe_hook.h"
+#include "activity_actions.h"
+#include "packet_hijack.h"
+#include "packet_io.h"
 #include "utils.h"
 
 #include <cctype>

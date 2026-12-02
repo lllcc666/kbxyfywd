@@ -34,9 +34,8 @@ constexpr DWORD kActivityCountProbeTimeoutMs = 1500;
 // 防止重复点击“刷新次数”导致多个查询线程相互抢占响应等待。
 std::atomic<bool> g_activityCountRefreshing{false};
 
-// 直接构造进入活动的探针封包，协议字节与各活动 SendActNNNOpenUIPacket 一致，
-// 但使用更短超时。各活动响应处理器只读取 operation/playCount，不依赖
-// waitingResponse 预置，故此处无需先置位等待标记。
+// 复用活动描述符的进入操作，使用更短的只读查询超时。
+// SendPacket 只等协议族与活动 ID；是否收到并解析有效进入回包由快照判断。
 bool ProbeActivityOpenUI(uint32_t activityId) {
     // 705/762 等活动的进入操作是 "game_info"，不能一律用 "open_ui"。
     std::vector<BYTE> packet = BuildActivityPacket(
@@ -112,8 +111,8 @@ void QueryActivityCountsAsync() {
 
             // 最新活动的一键流程与探针共用同一响应通道（都会清 waitingResponse），
             // 抢不到占用时上报「未知」，不能误判成「不可用/已过期」。
-            const bool needProbeLock = IsLatestActivity(activityId);
-            if (needProbeLock && !BeginLatestActivityProbe(activityId)) {
+            uint64_t previousCount = 0;
+            if (!BeginLatestActivityProbe(activityId, previousCount)) {
                 ReportActivityCount(activityId, -1);
                 ++unavailableCount;
                 continue;
@@ -127,9 +126,8 @@ void QueryActivityCountsAsync() {
                     held = false;
                 }
                 ~ProbeGuard() { Release(); }
-            } probeGuard{activityId, needProbeLock};
+            } probeGuard{activityId, true};
 
-            const uint64_t previousCount = GetLatestActivityCountSnapshot(activityId);
             if (!ProbeActivityOpenUI(activityId)) {
                 if (ManagedThread::StopRequested()) return 0;
                 ReportActivityCount(activityId, -1);

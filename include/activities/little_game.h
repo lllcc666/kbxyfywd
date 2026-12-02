@@ -32,6 +32,8 @@ BOOL SendLittleGameStartCompact(int gameType);
 // level 传 1 表示服务端拿到 level-1 == 0；score 由玩法决定
 // （深度挖掘一局 4 个宝箱，发 4 才能命中 DeepHole.as:172 的 >0 发奖判断）。
 BOOL SendLittleGameEnd(int gameType, int level, int score, int sessionId);
+// 仅恢复已确认的正会话号；停止后也单次尝试，不重发、不虚构会话。
+BOOL SendLittleGameEndForCleanup(int gameType, int level, int score, int sessionId);
 
 // 发结束包，4 个 int32 的紧凑形态：body = [4, level-1, score, sessionId]。
 // 知识小天地这类纯挂机局的发包就是 [4,0,0,0]。

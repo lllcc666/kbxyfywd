@@ -25,7 +25,9 @@
 #include "story_task_recipe.h"
 #include "ui_bridge.h"
 #include "utils.h"
-#include "wpe_hook.h"
+#include "activity_actions.h"
+#include "scene_protocol.h"
+#include "packet_io.h"
 #include "wpe_hook_internal.h"
 
 // 本文件后半段定义的辅助函数：主线战斗收尾与对话推进先用到它们。
@@ -65,9 +67,6 @@ struct StoryTaskState {
         bool forceReply = false;
     };
     std::deque<PendingDialog> pendingDialogs;
-    // 子任务完成通知。
-    uint32_t finishedSubtaskId = 0;
-    bool finishedSubtaskReady = false;
     // 已完成/已接子任务集合（来自 USER_TASK_LIST）。
     std::vector<uint32_t> acceptedSubtaskIds;
     std::vector<uint32_t> finishedSubtaskIds;
@@ -102,7 +101,7 @@ static void PushStoryTaskProgressToUi() {
                           L", acceptedSubtaskIds:" + BuildUInt32JsonArray(acceptedSubtaskIds) +
                           L", finishedSubtaskIds:" + BuildUInt32JsonArray(finishedSubtaskIds) +
                           L"}); }";
-    PostScriptToUI(script);
+    UIBridge::Instance().ExecuteJS(script);
 }
 
 static bool IsStorySubtaskSelected(uint32_t subtaskId) {
@@ -152,8 +151,6 @@ static void ResetStoryTaskState() {
     std::lock_guard<std::mutex> lock(g_storyTaskState.mutex);
     g_storyTaskState.pendingDialogs.clear();
     g_storyTaskState.pendingAcceptSubtaskIds.clear();
-    g_storyTaskState.finishedSubtaskId = 0;
-    g_storyTaskState.finishedSubtaskReady = false;
 }
 
 static void UpdateStoryTaskUi(const std::wstring& text, bool running) {
@@ -164,7 +161,7 @@ static void UpdateStoryTaskUi(const std::wstring& text, bool running) {
     std::wstring script = L"if(window.updateHuangchengWeijiStatus) { window.updateHuangchengWeijiStatus('" +
                           UIBridge::EscapeJsonString(text) + L"', " +
                           (effectiveRunning ? L"true" : L"false") + L"); }";
-    PostScriptToUI(script);
+    UIBridge::Instance().ExecuteJS(script);
 }
 
 // 取服务端下发的下一个对话节点。
@@ -1892,8 +1889,6 @@ void StoryTaskOnTaskFinishedResponse(const GamePacket& packet) {
         return;
     }
     std::lock_guard<std::mutex> lock(g_storyTaskState.mutex);
-    g_storyTaskState.finishedSubtaskId = subtaskId;
-    g_storyTaskState.finishedSubtaskReady = true;
     if (std::find(g_storyTaskState.finishedSubtaskIds.begin(),
                   g_storyTaskState.finishedSubtaskIds.end(),
                   subtaskId) == g_storyTaskState.finishedSubtaskIds.end()) {
@@ -1926,7 +1921,7 @@ void PushStoryTaskDefinitionToUi() {
                   L",sceneName:'" + UIBridge::EscapeJsonString(mapName) + L"'}";
     }
     script += L"]); }";
-    PostScriptToUI(script);
+    UIBridge::Instance().ExecuteJS(script);
 }
 
 // 主线剧情任务区 owner（皇城危机、魔晶战记等）。

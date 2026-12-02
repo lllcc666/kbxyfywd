@@ -1,12 +1,22 @@
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 
+#include "activity_actions.h"
+#include "scene_protocol.h"
 #include "hook_shared.h"
 #include "packet_builder.h"
 #include "packet_parser.h"
 #include "ui_bridge.h"
+
+namespace {
+// 采集线程与回包处理器共享，其他活动不应读写这些实现状态。
+std::atomic<bool> g_collectFinished{false};
+std::atomic<bool> g_collectAutoMode{false};
+std::atomic<int> g_collectStatus{0};
+}
 
 // ============================================================================
 // 一键采集实现

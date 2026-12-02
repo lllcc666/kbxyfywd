@@ -13,10 +13,10 @@
 bool ReadPacketString(const BYTE* body, size_t bodySize, size_t& offset, std::string& out) {
     size_t cursor = offset;
     ByteReader reader(body, bodySize, cursor);
-    const uint16_t length = reader.U16();
-    if (!reader.ok() || !reader.CanRead(length)) return false;
-    out.assign(reinterpret_cast<const char*>(body + cursor), length);
-    offset = cursor + length;
+    std::string parsed;
+    if (!reader.ReadString(parsed)) return false;
+    out.swap(parsed);
+    offset = cursor;
     return true;
 }
 
@@ -34,7 +34,7 @@ namespace {
 
 // 三条精魄提示除 type 与载荷字段名外完全相同，字段名只有 confirm 用 playerName。
 void NotifySpirit(const wchar_t* type, const wchar_t* field, const std::wstring& value) {
-    PostScriptToUI(std::wstring(L"if(window.handleSpiritCollectData) { window.handleSpiritCollectData({\"type\":\"") +
+    UIBridge::Instance().ExecuteJS(std::wstring(L"if(window.handleSpiritCollectData) { window.handleSpiritCollectData({\"type\":\"") +
                    type + L"\",\"" + field + L"\":\"" +
                    UIBridge::EscapeJsonString(value) + L"\"}); }");
 }

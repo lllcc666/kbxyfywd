@@ -24,7 +24,9 @@
 #include "shuangtai_internal.h"
 #include "ui_bridge.h"
 #include "utils.h"
-#include "wpe_hook.h"
+#include "hook_lifecycle.h"
+#include "packet_io.h"
+#include "scene_protocol.h"
 #include "wpe_hook_internal.h"
 
 // 福瑞宝箱运行状态：hook 核心在 ENTER_SCENE_BACK 里置位 g_heavenFuruiEnteredMap，

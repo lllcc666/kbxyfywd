@@ -11,12 +11,41 @@
 #include "shuangtai_internal.h"
 #include "story_task.h"
 #include "ui_bridge.h"
-#include "wpe_hook.h"
+#include "activity_actions.h"
+#include "packet_io.h"
+#include "hook_lifecycle.h"
 #include "wpe_hook_internal.h"
 
-struct DailyTaskData {
-    DWORD flags;
+namespace {
+std::atomic<bool> g_dailyTasksRunning{false};
+constexpr DWORD kDeepDigStartTimeoutMs = 5000;
+constexpr DWORD kDeepDigStartPollMs = 100;
+constexpr int kDeepDigLevel = 1;
+constexpr int kDeepDigBoxCount = 4;
+
+// 只持有已由回包确认的会话。正常结算/停止/异常均最多尝试一次，不能重发副作用。
+class DeepDigSessionFinalizer {
+public:
+    explicit DeepDigSessionFinalizer(int sessionId) : sessionId_(sessionId) {}
+    bool Finish() noexcept {
+        if (attempted_ || sessionId_ <= 0) return false;
+        attempted_ = true;
+        try {
+            return SendLittleGameEndForCleanup(Opcode::GAME_TYPE_DEEP_DIG,
+                kDeepDigLevel, kDeepDigBoxCount, sessionId_) != FALSE;
+        } catch (...) {
+            OutputDebugStringW(L"DeepDig: confirmed session finalization failed\n");
+            return false;
+        }
+    }
+    ~DeepDigSessionFinalizer() { if (!attempted_ && sessionId_ > 0) (void)Finish(); }
+    DeepDigSessionFinalizer(const DeepDigSessionFinalizer&) = delete;
+    DeepDigSessionFinalizer& operator=(const DeepDigSessionFinalizer&) = delete;
+private:
+    int sessionId_;
+    bool attempted_ = false;
 };
+}  // namespace
 
 // ============ 日常活动功能实现 ============
 
@@ -130,9 +159,7 @@ BOOL SendBeibeiHealPacket() {
     return SendPacketBytes(packet);
 }
 
-DWORD WINAPI DailyTaskThreadProc(LPVOID lpParam) {
-    DailyTaskData* taskData = static_cast<DailyTaskData*>(lpParam);
-    DWORD flags = taskData->flags;
+static void RunDailyTasks(DWORD flags) {
     
     int completedCount = 0;
     int sentWithoutConfirmation = 0;
@@ -145,13 +172,18 @@ DWORD WINAPI DailyTaskThreadProc(LPVOID lpParam) {
     
     // 按顺序执行
     if (!ManagedThread::StopRequested() && (flags & 0x01)) {  // 深度挖宝
-        g_deepDigState.completedCount.store(0);
         const bool countQueried = SendQueryDeepDigCountPacket();
 
-        // 执行剩余次数
-        const int remaining = g_deepDigState.remainingCount.load();
-        const int execCount = remaining > 0 ? remaining : WpeHook::DEEP_DIG_DEFAULT_COUNT;
+        // 查询失败不是“还有默认次数”；零次数也不能发开局请求。
+        const int remaining = countQueried ? g_deepDigState.remainingCount.load() : 0;
+        const int execCount = remaining > 0 ? remaining : 0;
         bool deepDigComplete = countQueried && execCount > 0;
+        if (!countQueried) {
+            UIBridge::Instance().UpdateHelperText(L"深度挖宝次数查询失败，已跳过，未发送开局请求");
+        } else if (execCount == 0) {
+            ++completedCount;
+            UIBridge::Instance().UpdateHelperText(L"深度挖宝今日次数已用完");
+        }
         for (int i = 0; i < execCount; i++) {
             if (ManagedThread::StopRequested()) {
                 deepDigComplete = false;
@@ -168,11 +200,12 @@ DWORD WINAPI DailyTaskThreadProc(LPVOID lpParam) {
             }
 
             // 等 ProcessDeepDigResponse 把回包里的 sessionId 填进来，最多 5 秒。
-            for (int waited = 0; waited < 5000 && g_deepDigState.sessionId.load() <= 0; waited += 100) {
+            for (DWORD waited = 0; waited < kDeepDigStartTimeoutMs &&
+                 g_deepDigState.sessionId.load() <= 0; waited += kDeepDigStartPollMs) {
                 if (ManagedThread::StopRequested()) {
                     break;
                 }
-                ManagedThread::SleepCancellable(100);
+                ManagedThread::SleepCancellable(kDeepDigStartPollMs);
             }
 
             // 无论等到没等到，标志的生命周期都只覆盖这一次请求。
@@ -180,13 +213,15 @@ DWORD WINAPI DailyTaskThreadProc(LPVOID lpParam) {
             // 任何小游戏回的 act==0 都会被当成这一局的 sessionId。
             g_deepDigState.waitingResponse.store(false);
 
-            const int sessionId = g_deepDigState.sessionId.load();
-            if (ManagedThread::StopRequested() || sessionId <= 0 ||
-                !SendLittleGameEnd(Opcode::GAME_TYPE_DEEP_DIG, 1, 4, sessionId)) {
+            const int sessionId = g_deepDigState.sessionId.exchange(0);
+            DeepDigSessionFinalizer finalizer(sessionId);
+            if (sessionId <= 0 || !finalizer.Finish()) {
                 deepDigComplete = false;
-                if (ManagedThread::StopRequested()) break;
-            } else {
-                g_deepDigState.completedCount.fetch_add(1);
+            }
+            // 已确认开局的恢复请求不受停止标志影响；停止只阻止下一局。
+            if (ManagedThread::StopRequested()) {
+                deepDigComplete = false;
+                break;
             }
             ManagedThread::SleepCancellable(800);
         }
@@ -245,22 +280,28 @@ DWORD WINAPI DailyTaskThreadProc(LPVOID lpParam) {
         UIBridge::Instance().UpdateHelperText(summary);
     }
     
-    delete taskData;
-    return 0;
 }
 
 void StartDailyTasksAsync(DWORD flags) {
     if (flags == 0) return;
     
-    DailyTaskData* taskData = new DailyTaskData();
-    taskData->flags = flags;
-    
-    // 走受管线程：进程退出时能统一 RequestStopAll/JoinAll，不再是一条没人等的裸线程。
-    const bool started = ManagedThread::Start(L"daily_tasks", [taskData]() {
-        DailyTaskThreadProc(taskData);
+    bool expected = false;
+    if (!g_dailyTasksRunning.compare_exchange_strong(expected, true)) {
+        UIBridge::Instance().UpdateHelperText(L"日常活动仍在运行或清理，请勿重复启动");
+        return;
+    }
+    // 名称不具备去重语义；占用标记保留到业务与已确认会话清理真正结束。
+    const bool started = ManagedThread::Start(L"daily_tasks", [flags]() {
+        struct RunGuard {
+            ~RunGuard() { g_dailyTasksRunning.store(false); }
+        } guard;
+        RunDailyTasks(flags);
     });
     if (!started) {
-        delete taskData;
+        g_dailyTasksRunning.store(false);
+        UIBridge::Instance().UpdateHelperText(L"日常活动线程启动失败，请稍后重试");
+        UIBridge::Instance().ExecuteJS(
+            L"if(window.updateDailyTaskStatus) window.updateDailyTaskStatus(\"启动失败\", false);");
     }
 }
 

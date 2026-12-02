@@ -46,12 +46,8 @@ public:
 private:
     static std::vector<uint8_t> g_recvBuffer;
 
-    static void ProcessBattlePacketSafe(const GamePacket& packet);
-    static void ReplaceCurrentBattle(BattleData battle);
-
     static bool UncompressBody(const std::vector<uint8_t>& compressed,
                                std::vector<uint8_t>& decompressed);
-    static void UpdateUIBattleData();
 };
 
 std::wstring GetMapName(int mapId);

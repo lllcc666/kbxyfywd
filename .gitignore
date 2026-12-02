@@ -49,9 +49,14 @@ venv/
 swf_cache/
 *.swf
 
-# 本地资料与生成物——只在本机保留，不入库
+# 游戏数据与研究资料留本机；仅白名单维护文档入库
 data/
 docs/
+!docs/
+docs/*
+!docs/README.md
+!docs/code-audit-report.md
+!docs/legacy-activity-protocols.md
 .agents/
 常用提示词存档.txt
 resources/未命名图片*.ico

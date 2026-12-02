@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "packet_types.h"
+#include "latest_activity_ids.h"
 
 // ============================================================================
 // 最新活动（周活动小游戏）——按「本周周活动界面实际存在的按钮」筛出的批次
@@ -18,10 +19,11 @@
 //   705 躲躲乐无边      （26110901 / Active20140717Apple）
 //   782 摘取果实        （26110902 / Activity20140911PickingFruit）
 //   885 王者再临        （26111601 / Active20140724KingBack）
-//   882 南瓜VS南瓜王    （26102604 / Active20131024PumpkinsPk）
 //   808 欢乐跷跷板      （26103002 / Act808）
 //   883 风焰神殿大冒险  （26103001 / Activity20131017Adventure）
 //   762 冰冻挑战        （26111604 / Activity20140109Ice）
+//   889 引导通行        （26112102 / Activity20140731DragonConference）
+//   678 抵御入侵行动    （26112101 / Activity20141106ResistInvasion，仅只读次数）
 //
 // 只接主流程：进入活动查次数 -> 扫荡或完成一局 -> 回填次数；
 // 不展开购买、兑换、领奖、捕捉和场景入口等旁路功能。
@@ -30,34 +32,19 @@
 // 按 SWF 的 start_game 与结束操作完成一局，再按 AS3 字段顺序发送 sweep。过程包只在
 // 反编译结果确认实际发送时实现；本轮 705、782、885 的游戏过程都在客户端本地完成。
 // 762 的结束操作是 game_over，且 game_over 前必须发送每日任务包；808/883 保留各自
-// 的已验证过程状态机。
+// 的已验证过程状态机。889 按官方规则上限 400 分执行；678 的进入包没有历史成绩或
+// 今日成功标志，只提供次数查询，不用 sweep_info 充当开局扫荡闸门。
 // ============================================================================
 
-namespace LatestAct {
-constexpr int ACT_APPLE = 705;          ///< 躲躲乐无边
-constexpr int ACT_FRUIT = 782;          ///< 摘取果实
-constexpr int ACT_KING_BACK = 885;      ///< 王者再临
-constexpr int ACT_PUMPKINS_PK = 882;    ///< 南瓜VS南瓜王
-constexpr int ACT_QIAO = 808;           ///< 欢乐跷跷板
-constexpr int ACT_ADVENTURE = 883;      ///< 风焰神殿大冒险
-constexpr int ACT_ICE = 762;            ///< 冰冻挑战
-
-}  // namespace LatestAct
-
-/// 该活动是否由本模块负责（供次数查询/UI 通道判断）。
-bool IsLatestActivity(uint32_t activityId);
-
-/// 该活动"进入活动"操作串：多数为 "open_ui"，705/762 使用 "game_info"。
+/// 该活动的进入操作串：多数为 "open_ui"，678/705/762/883 使用 "game_info"。
 /// 非本模块活动返回 "open_ui"。
 const char* GetLatestActivityOpenUIOperation(uint32_t activityId);
 
 /// 次数探针占用该活动的响应通道；已被一键流程占用时返回 false。
-/// 探针与一键流程共用同一响应处理器并互相清除等待标志，必须互斥。
-bool BeginLatestActivityProbe(uint32_t activityId);
+/// 成功时同时记录快照基线，回包必须发布新快照才能算查询成功。
+bool BeginLatestActivityProbe(uint32_t activityId, uint64_t& previousCount);
 void EndLatestActivityProbe(uint32_t activityId);
 
-/// 单个活动的剩余次数；< 0 表示未知/未获取。
-int GetLatestActivityPlayCount(uint32_t activityId);
 /// 高 32 位为发布代际，低 32 位为该次成功解析的次数；0 表示从未发布。
 uint64_t GetLatestActivityCountSnapshot(uint32_t activityId);
 
@@ -73,8 +60,6 @@ BOOL StartOneKeyLatestActivitiesPacket(const std::vector<uint32_t>& activityIds)
 
 /// 异步请求停止；工作线程收尾前不允许启动新批次。
 void RequestStopLatestActivities();
-/// 请求停止并等待工作线程完成收尾；不得在 UI 消息线程调用。
-void StopLatestActivities();
 
 /// 响应处理器：由 ACTIVITY_QUERY_BACK + activityId 路由进来。
 void ProcessLatestActivityResponse(const GamePacket& packet);

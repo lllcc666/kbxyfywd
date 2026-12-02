@@ -7,7 +7,8 @@
 #include <vector>
 
 #include "managed_thread.h"
-#include "wpe_hook.h"
+#include "packet_io.h"
+#include "hook_lifecycle.h"
 #include "wpe_hook_internal.h"
 
 // ============================================================================

@@ -32,7 +32,10 @@
 
 // 包含WPE Hook头文件
 #include "managed_thread.h"
-#include "wpe_hook.h"
+#include "hook_lifecycle.h"
+#include "activity_actions.h"
+#include "packet_io.h"
+#include "packet_hijack.h"
 #include "app_host.h"
 #include "packet_parser.h"
 #include "utils.h"
@@ -282,18 +285,6 @@ bool GetProgramAudioSession(IAudioSessionControl** ppSessionControl) {
     return false;
 }
 
-// 安全地发送JS脚本到UI线程（统一使用 UI 桥接器）
-bool PostScriptToUI(const std::wstring& jsCode) {
-    if (jsCode.empty()) return false;
-
-    if (!UIBridge::Instance().IsInitialized()) {
-        return false;
-    }
-
-    UIBridge::Instance().ExecuteJS(jsCode);
-    return true;
-}
-
 namespace {
 
 constexpr DWORD IE_CACHE_ENTRY_TYPES =
@@ -401,7 +392,7 @@ bool ClearIECache() {
     std::wstring jsCode = L"if(window.onClearIECacheFinished) { window.onClearIECacheFinished(";
     jsCode += success ? L"true" : L"false";
     jsCode += L"); }";
-    PostScriptToUI(jsCode);
+    UIBridge::Instance().ExecuteJS(jsCode);
 
     return success;
 }
@@ -470,7 +461,7 @@ bool ToggleProgramVolume() {
     jsCode += g_isGameMuted ? L"true" : L"false";
     jsCode += L"); }";
     
-    PostScriptToUI(jsCode);
+    UIBridge::Instance().ExecuteJS(jsCode);
     
     return true;
 }
@@ -491,16 +482,6 @@ struct VersionInfo {
 };
 
 namespace {
-
-std::wstring TrimWhitespace(const std::wstring& value) {
-    const size_t start = value.find_first_not_of(L" \t\r\n");
-    if (start == std::wstring::npos) {
-        return L"";
-    }
-
-    const size_t end = value.find_last_not_of(L" \t\r\n");
-    return value.substr(start, end - start + 1);
-}
 
 bool TryParseFloatValue(const std::wstring& text, float& value) {
     const std::wstring trimmed = TrimWhitespace(text);
@@ -792,7 +773,7 @@ void CheckForUpdatesAsync() {
                 L"\",updateContent: \"" + UIBridge::EscapeJsonString(versionInfo.updateContent) +
                 L"\",downloadUrl: \"" + std::wstring(UPDATE_DOWNLOAD_URL) +
                 L"\"}); }";
-            if (!ManagedThread::StopRequested()) PostScriptToUI(script);
+            if (!ManagedThread::StopRequested()) UIBridge::Instance().ExecuteJS(script);
         }
     });
 }
@@ -1380,6 +1361,10 @@ public:
 
         g_webViewStartup = WebViewStartup::Ready;
         StopWebViewStartup(g_hWnd.load());
+        UIBridge::Instance().ExecuteJS(
+            L"if(window.updateAppMetadata) window.updateAppMetadata({title:\"" +
+            UIBridge::EscapeJsonString(WpeHook::APP_WINDOW_TITLE_W) +
+            L"\",version:\"" + UIBridge::EscapeJsonString(WpeHook::APP_VERSION_W) + L"\"});");
         PacketParser::SendBossListToUI();
         PushStoryTaskDefinitionToUi();
         CheckForUpdatesAsync();
@@ -1556,7 +1541,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         SWP_FRAMECHANGED | SWP_NOSIZE | SWP_NOMOVE);
 
     // 初始化WPE Hook模块
-    InitializeWpeHook();
+    const bool wpeReady = InitializeWpeHook() != FALSE;
     
     // 初始化 UIBridge
     UIBridge::Instance().Initialize(g_hWnd);
@@ -1593,7 +1578,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     
     // 立即初始化Hook（不等待页面加载）
     // 这样即使还没打开WPE标签页，也能调用send
-    InitializeHooks();
+    if (!wpeReady || !InitializeHooks()) {
+        // 游戏仍可手动使用，但失败的封包基础设施不能伪装成已就绪。
+        MessageBoxW(g_hWnd.load(),
+            L"封包拦截初始化失败，辅助功能暂不可用。游戏仍可手动使用，请重启后重试。",
+            L"辅助功能初始化失败", MB_OK | MB_ICONWARNING);
+    }
 
     // 获取窗口客户区大小
     RECT parentRect;

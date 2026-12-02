@@ -1,9 +1,12 @@
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
+#include <string>
 
 #include "battle_six.h"
 #include "byte_reader.h"
+#include "managed_thread.h"
 #include "packet_builder.h"
 #include "wpe_hook_internal.h"
 
@@ -11,44 +14,84 @@
 
 DeepDigState g_deepDigState;
 
+namespace {
+constexpr uint32_t kDeepDigActivityId = 668;
+constexpr DWORD kDeepDigQueryTimeoutMs = 3000;
+constexpr DWORD kDeepDigQueryPollMs = 20;
+std::atomic<bool> g_deepDigQueryParsed{false};
+}
+
 // 查询深度挖宝剩余次数
-// Opcode: 1185685, Params: 668, Body: "open_ui"字符串
+// AS3 MsgDoc.OP_CLIENT_ACTIVITY_QINGYANG_NEW 配对 send=1185429/back=1316501；
+// ActivityModel.onGetNewActivityBack 按 params=668 分派 open_ui DTO。
 BOOL SendQueryDeepDigCountPacket() {
+    g_deepDigQueryParsed.store(false);
     g_deepDigState.waitingQuery.store(true);
 
     auto packet = PacketBuilder()
-        .SetOpcode(1185685)
-        .SetParams(668)
+        .SetOpcode(Opcode::ACTIVITY_ACTION_SEND)
+        .SetParams(kDeepDigActivityId)
         .WriteString("open_ui")
         .Build();
 
-    return SendPacket(
+    const BOOL received = SendPacket(
         0,
         packet.data(),
         static_cast<DWORD>(packet.size()),
         Opcode::ACTIVITY_QUERY_BACK,
-        3000,
-        668,
+        kDeepDigQueryTimeoutMs,
+        kDeepDigActivityId,
         true);
+    if (!received) {
+        g_deepDigState.waitingQuery.store(false);
+        return FALSE;
+    }
+
+    // recv 先通知协议 waiter，业务 DTO 仍在分发队列里；不能返回旧次数。
+    const ULONGLONG deadline = GetTickCount64() + kDeepDigQueryTimeoutMs;
+    while (g_deepDigState.waitingQuery.load()) {
+        if (GetTickCount64() >= deadline ||
+            !ManagedThread::SleepCancellable(kDeepDigQueryPollMs)) {
+            g_deepDigState.waitingQuery.store(false);
+            return FALSE;
+        }
+    }
+    return g_deepDigQueryParsed.load() ? TRUE : FALSE;
 }
 
 // 处理深度挖宝查询响应
 void ProcessDeepDigQueryResponse(const GamePacket& packet) {
     if (!g_deepDigState.waitingQuery.load()) return;
-    if (packet.body.size() < 12) return;
-    
     size_t offset = 0;
     ByteReader reader(packet.body, offset);
-    
-    // 读取 UTF 字符串
-    if (offset + 2 > packet.body.size()) return;
-    uint16_t strLen = reader.U16();
-    offset += 2 + strLen;
-    
-    // 读取剩余次数
-    if (offset + 4 > packet.body.size()) return;
-    g_deepDigState.remainingCount.store(reader.I32());
-    
+    std::string operation;
+    int32_t remainingCount = 0;
+    const bool parsed = [&] {
+        // AS3 ActivityModel.onAct668Update:1041-1053：UTF + digNum +
+        // badgeNum + mapNum + mapNum 对 (map, scene)，必须全读完才发布次数。
+        if (!reader.ReadString(operation) || operation != "open_ui") return false;
+        remainingCount = reader.I32();
+        (void)reader.I32();  // badgeNum
+        const int32_t mapCount = reader.I32();
+        constexpr size_t kMapEntryBytes = 2 * sizeof(int32_t);
+        if (!reader.ok() || remainingCount < 0 || mapCount < 0 ||
+            static_cast<size_t>(mapCount) > reader.Remaining() / kMapEntryBytes) {
+            return false;
+        }
+        for (int32_t i = 0; i < mapCount; ++i) {
+            (void)reader.I32();  // map
+            (void)reader.I32();  // scene
+        }
+        return reader.ok();
+    }();
+
+    if (parsed) {
+        g_deepDigState.remainingCount.store(remainingCount);
+    } else {
+        OutputDebugStringW(L"DeepDig: invalid open_ui response; keeping previous count\n");
+    }
+    g_deepDigQueryParsed.store(parsed);
+    // 坏包同样结束本次等待，但绝不把读取器越界返回的 0 当服务端次数。
     g_deepDigState.waitingQuery.store(false);
 }
 

@@ -49,7 +49,6 @@ extern DungeonJumpState g_dungeonJumpState;
 BOOL SendDungeonJumpLayerPacket(int layer);
 BOOL SendQueryDungeonInfoPacket();
 BOOL SendPrepareBattlePacket();
-BOOL SendDungeonActivityPacket(int activityId);
 BOOL SendCompleteJumpPacket();
 BOOL SendSetFirstSpiritPacket(int monsterUniqueId);
 BOOL StartOneKeyDungeonJumpPacket(int targetLayer);
